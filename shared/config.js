@@ -33,9 +33,11 @@ window.APP_CONFIG = {
 
   // Настройки n8n / Ollama / 1С / ЮKassa
   integrations: {
-    // Включите false и укажите реальный URL n8n в проде
-    demoMode: true,
-    n8nBaseUrl: 'https://n8n.petstore.ru/webhook', // TBD
+    // false = сквозной режим через Beget n8n + Mac mini (Ollama + 1С + Telegram)
+    demoMode: false,
+    livePilotUrl: 'https://jocisosepa.beget.app/webhook/zoo-pilot',
+    syncIntervalMs: 3500,
+    n8nBaseUrl: 'https://jocisosepa.beget.app/webhook',
     endpoints: {
       sendCode: '/auth/send-code',
       verifyCode: '/auth/verify-code',
@@ -117,38 +119,62 @@ window.APP_CONFIG = {
     ],
   },
 
-  // Пункты выдачи (на старте только собственные магазины; позже партнёрские ПВЗ)
+  // Реальные собственные магазины из 1С («Склады») + демо партнёрского ПВЗ
   pvzList: [
     {
-      id: 'pvz-irk-1',
+      id: 'pvz-irk-piskunova',
       city: 'Иркутск',
-      title: 'ПВЗ Иркутск — Центр',
-      address: 'ул. Примерная, 14 (собственный магазин, TBD)',
+      title: 'ИРК_1_Пискунова_79',
+      address: 'г. Иркутск, ул. Пискунова, 79',
       hours: '09:00–21:00 ежедневно',
       isOwnStore: true,
     },
     {
-      id: 'pvz-irk-2',
+      id: 'pvz-irk-sergeeva',
       city: 'Иркутск',
-      title: 'ПВЗ Иркутск — Свердловский',
-      address: 'ул. Лермонтова, 82 (собственный магазин, TBD)',
+      title: 'ИРК_7_Сергеева_3Б/1А',
+      address: 'г. Иркутск, ул. Сергеева, 3Б/1А',
       hours: '09:00–21:00 ежедневно',
       isOwnStore: true,
     },
     {
-      id: 'pvz-ang-1',
+      id: 'pvz-irk-rozy',
+      city: 'Иркутск',
+      title: 'ИРК_10_Розы_Люксембург_289',
+      address: 'г. Иркутск, ул. Розы Люксембург, 289',
+      hours: '09:00–21:00 ежедневно',
+      isOwnStore: true,
+    },
+    {
+      id: 'pvz-irk-trakt',
+      city: 'Иркутск',
+      title: 'ИРК_11_Трактовая_1/16',
+      address: 'г. Иркутск, ул. Трактовая, 1/16 пав. 89',
+      hours: '09:00–20:00 ежедневно',
+      isOwnStore: true,
+    },
+    {
+      id: 'pvz-khm-131',
+      city: 'Хомутово',
+      title: 'ИРК_12_Хомутово_Колхозная_131',
+      address: 'с. Хомутово, ул. Колхозная, 131',
+      hours: '09:00–20:00 ежедневно',
+      isOwnStore: true,
+    },
+    {
+      id: 'pvz-ang-22',
       city: 'Ангарск',
-      title: 'ПВЗ Ангарск — Квартал',
-      address: '18-й микрорайон, 5 (собственный магазин, TBD)',
+      title: 'АН_1_22микрорайон_42 (Зоо)',
+      address: 'г. Ангарск, 22-й мкр, 42',
       hours: '10:00–20:00 ежедневно',
       isOwnStore: true,
     },
     {
-      id: 'pvz-khm-1',
-      city: 'Хомутово',
-      title: 'ПВЗ Хомутово — Трактовая',
-      address: 'ул. Колхозная, 12 (собственный магазин, TBD)',
-      hours: '09:00–20:00 ежедневно',
+      id: 'pvz-ang-lenina',
+      city: 'Ангарск',
+      title: 'АН_7_Ленина_45 (ЗОО)',
+      address: 'г. Ангарск, ул. Ленина, 45',
+      hours: '10:00–20:00 ежедневно',
       isOwnStore: true,
     },
     {

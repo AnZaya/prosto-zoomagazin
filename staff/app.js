@@ -19,7 +19,7 @@
   function renderHeader(staffSess) {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const themeLabel = isDark ? 'Светлая тема' : 'Тёмная тема';
-    const pvz = staffSess ? cfg.pvzList.find((p) => p.id === staffSess.pvzId) : null;
+    const pvz = staffSess ? API.getPvzList().find((p) => p.id === staffSess.pvzId) : null;
 
     headerRight.innerHTML = `
       <a href="../customer/index.html" class="btn btn-ghost btn-sm">Сайт покупателя</a>
@@ -58,7 +58,7 @@
         <div class="field">
           <label class="field-label" for="staff-pvz">Пункт выдачи</label>
           <select id="staff-pvz" class="select">
-            ${cfg.pvzList.map((p) => `<option value="${p.id}">${UI.escapeHtml(p.title)}</option>`).join('')}
+            ${API.getPvzList().map((p) => `<option value="${p.id}">${UI.escapeHtml(p.title)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -156,10 +156,10 @@
         </div>
       `;
       bindQuickFill('receive-scan-input');
-      document.getElementById('receive-form').addEventListener('submit', (e) => {
+      document.getElementById('receive-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          const res = API.pvzReceiveGoods(document.getElementById('receive-scan-input').value, staffSess.pvzId);
+          const res = await API.pvzReceiveGoods(document.getElementById('receive-scan-input').value, staffSess.pvzId);
           lastResultMessage = res.message;
           UI.toast('Принято на ПВЗ', 'success');
           renderModeStage(staffSess);
@@ -262,9 +262,9 @@
 
       const confirmBtn = document.getElementById('confirm-issue-btn');
       if (confirmBtn) {
-        confirmBtn.addEventListener('click', () => {
+        confirmBtn.addEventListener('click', async () => {
           try {
-            const res = API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, false);
+            const res = await API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, false);
             lastResultMessage =
               res.chargedTotal > 0
                 ? `Выдача подтверждена. ЮKassa списала ${UI.formatRub(res.chargedTotal)}, чек отправлен покупателю.`
@@ -281,9 +281,9 @@
 
       const declineBtn = document.getElementById('sim-decline-btn');
       if (declineBtn) {
-        declineBtn.addEventListener('click', () => {
+        declineBtn.addEventListener('click', async () => {
           try {
-            API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, true);
+            await API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, true);
           } catch (err) {
             lastResultMessage = err.message;
             UI.toast(err.message, 'danger');
@@ -321,10 +321,10 @@
         </div>
       `;
       bindQuickFill('return-scan-input');
-      document.getElementById('return-form').addEventListener('submit', (e) => {
+      document.getElementById('return-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          const res = API.pvzProcessReturn({
+          const res = await API.pvzProcessReturn({
             barcode: document.getElementById('return-scan-input').value,
             reason: document.getElementById('return-reason').value,
             isAtInspection: document.getElementById('return-at-inspection').checked,
@@ -337,7 +337,7 @@
         }
       });
     } else if (activeMode === 'price') {
-      const currentPvz = cfg.pvzList.find((p) => p.id === staffSess.pvzId);
+      const currentPvz = API.getPvzList().find((p) => p.id === staffSess.pvzId);
       if (currentPvz && currentPvz.isOwnStore) {
         stage.innerHTML = `
           <div class="card scanner-card">
@@ -373,10 +373,10 @@
         `;
         UI.bindPhoneInput(document.getElementById('price-phone'));
         bindQuickFill('price-scan-input');
-        document.getElementById('price-form').addEventListener('submit', (e) => {
+        document.getElementById('price-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           try {
-            const res = API.pvzPriceLookup({
+            const res = await API.pvzPriceLookup({
               barcode: document.getElementById('price-scan-input').value,
               phone: document.getElementById('price-phone').value,
               pvzId: staffSess.pvzId,
@@ -455,4 +455,5 @@
 
   UI.initTheme();
   render();
+  API.startLiveSync(() => render());
 })();

@@ -166,8 +166,8 @@
           </div>
 
           <div style="border-top:1px solid var(--border-hairline);padding-top:18px;display:flex;flex-direction:column;gap:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <label class="field-label" for="ollama-draft-area">Черновик ответа от Ollama (использовано примеров: ${active.approvedExamplesUsed || 0})</label>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label class="field-label" for="ollama-draft-area">Черновик ответа от Ollama (${UI.escapeHtml(active.draftSource || 'macmini')} · примеров: ${active.approvedExamplesUsed || 0})</label>
               <button type="button" class="btn btn-ghost btn-sm" id="sim-timeout-btn">Симулировать таймер (${cfg.integrations.ai.escalationTimerMinutes} мин)</button>
             </div>
             <textarea id="ollama-draft-area" class="textarea">${UI.escapeHtml(active.ollamaDraft || '')}</textarea>
@@ -181,30 +181,30 @@
           </div>
         `;
 
-        document.getElementById('btn-send-draft').addEventListener('click', () => {
-          API.consultantAction(active.threadId, 'send_draft');
+        document.getElementById('btn-send-draft').addEventListener('click', async () => {
+          await API.consultantAction(active.threadId, 'send_draft');
           UI.toast('Черновик отправлен без изменений и сохранён для обучения ИИ', 'success');
           render();
         });
-        document.getElementById('btn-edit-send').addEventListener('click', () => {
-          API.consultantAction(active.threadId, 'edit_and_send', { text: document.getElementById('ollama-draft-area').value });
+        document.getElementById('btn-edit-send').addEventListener('click', async () => {
+          await API.consultantAction(active.threadId, 'edit_and_send', { text: document.getElementById('ollama-draft-area').value });
           UI.toast('Исправленный ответ отправлен клиенту и записан в базу примеров', 'success');
           render();
         });
-        document.getElementById('btn-no-reply').addEventListener('click', () => {
-          API.consultantAction(active.threadId, 'no_reply_needed');
+        document.getElementById('btn-no-reply').addEventListener('click', async () => {
+          await API.consultantAction(active.threadId, 'no_reply_needed');
           UI.toast('Диалог закрыт, таймер остановлен');
           render();
         });
-        document.getElementById('btn-handover').addEventListener('click', () => {
+        document.getElementById('btn-handover').addEventListener('click', async () => {
           const reason = prompt('Укажите причину передачи другому консультанту:', 'Требуется уточнение по лечебной линейке');
           if (!reason) return;
-          API.consultantAction(active.threadId, 'handover', { reason });
+          await API.consultantAction(active.threadId, 'handover', { reason });
           UI.toast('Диалог передан другому консультанту');
           render();
         });
-        document.getElementById('sim-timeout-btn').addEventListener('click', () => {
-          API.consultantAction(active.threadId, 'simulate_timeout');
+        document.getElementById('sim-timeout-btn').addEventListener('click', async () => {
+          await API.consultantAction(active.threadId, 'simulate_timeout');
           UI.toast('ИИ отправил мягкий ответ и перевёл диалог следующему консультанту');
           render();
         });
@@ -212,6 +212,7 @@
 
       window.addEventListener('storage', render);
       render();
+      API.startLiveSync(render);
     })();
   </script>
 </body>

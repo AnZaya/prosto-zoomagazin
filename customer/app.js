@@ -310,7 +310,11 @@
       max: 'Max Bridge Mini App (бесшовный вход)',
       magic: 'Вход по одноразовой ссылке из бота',
     };
-    document.getElementById('cabinet-entry-badge').textContent = entryMap[session.entryPoint] || 'Личный кабинет';
+    const bridge = API.getBridgeStatus();
+    const bridgeTag = bridge.isLive
+      ? (bridge.macBridgeOnline ? ' · Beget + Mac mini (1С + Ollama)' : ' · Beget n8n')
+      : '';
+    document.getElementById('cabinet-entry-badge').textContent = (entryMap[session.entryPoint] || 'Личный кабинет') + bridgeTag;
     document.getElementById('cabinet-greeting').textContent = `Здравствуйте, ${customer.name.split(' ')[0]}`;
 
     renderPetTab(customer, pets);
@@ -333,7 +337,7 @@
     const panel = document.getElementById('tab-panel-pet');
     const selectedPet = pets.find((p) => p.id === activePetId) || pets[0];
     const loyalty = API.getLoyaltySummary(customer);
-    const pvz = cfg.pvzList.find((p) => p.id === customer.favouritePvzId);
+    const pvz = API.getPvzList().find((p) => p.id === customer.favouritePvzId);
 
     const chipsHTML = pets
       .map(
@@ -496,10 +500,14 @@
     document.getElementById('quick-settings-btn').addEventListener('click', () => openProfileSettingsModal(customer));
 
     if (selectedPet) {
-      document.getElementById('toggle-auto-order').addEventListener('change', (e) => {
-        API.updatePet(customer.customerId, selectedPet.id, { autoOrderEnabled: e.target.checked });
-        UI.toast(e.target.checked ? 'Автозаказ включён' : 'Автозаказ поставлен на паузу');
-        renderCabinet(API.getSession());
+      document.getElementById('toggle-auto-order').addEventListener('change', async (e) => {
+        try {
+          await API.updatePet(customer.customerId, selectedPet.id, { autoOrderEnabled: e.target.checked });
+          UI.toast(e.target.checked ? 'Автозаказ включён' : 'Автозаказ поставлен на паузу');
+          renderCabinet(API.getSession());
+        } catch (err) {
+          UI.toast(err.message, 'danger');
+        }
       });
 
       const fileInput = document.getElementById('pet-photo-file');
@@ -509,7 +517,7 @@
         if (!file) return;
         try {
           const compressed256 = await UI.cropAndCompressPetPhoto(file, 256);
-          API.updatePet(customer.customerId, selectedPet.id, { photo: compressed256 });
+          await API.updatePet(customer.customerId, selectedPet.id, { photo: compressed256 });
           UI.toast('Фото обрезано до 256×256 px и сохранено', 'success');
           renderCabinet(API.getSession());
         } catch (err) {
@@ -540,7 +548,8 @@
       <div style="display:flex;flex-direction:column;gap:20px;">
         ${orders
           .map((ord) => {
-            const pvz = cfg.pvzList.find((p) => p.id === ord.pvzId) || cfg.pvzList[0];
+            const pvzList = API.getPvzList();
+            const pvz = pvzList.find((p) => p.id === ord.pvzId) || pvzList[0];
             const totalRub = ord.items.reduce((s, i) => s + (i.refused ? 0 : i.priceRub * i.qty), 0);
             const activeIdx = stepOrder.indexOf(ord.status);
             const isCancelled = ord.status === 'cancelled';
@@ -688,28 +697,36 @@
     });
 
     panel.querySelectorAll('[data-ord-action]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const ordId = btn.dataset.ordId;
         const action = btn.dataset.ordAction;
-        if (action === 'cancel') {
-          API.updateOrderStatusAction(customer.customerId, ordId, 'cancel');
-          UI.toast('Заказ отменён');
-        } else {
-          API.updateOrderStatusAction(customer.customerId, ordId, 'reschedule', {
-            dateLabel: UI.formatFutureDateRu(7),
-          });
-          UI.toast('Дата доставки перенесена на неделю');
+        try {
+          if (action === 'cancel') {
+            await API.updateOrderStatusAction(customer.customerId, ordId, 'cancel');
+            UI.toast('Заказ отменён');
+          } else {
+            await API.updateOrderStatusAction(customer.customerId, ordId, 'reschedule', {
+              dateLabel: UI.formatFutureDateRu(7),
+            });
+            UI.toast('Дата доставки перенесена на неделю');
+          }
+          renderCabinet(API.getSession());
+        } catch (err) {
+          UI.toast(err.message, 'danger');
         }
-        renderCabinet(API.getSession());
       });
     });
 
     panel.querySelectorAll('[data-demo-status]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        API.updateOrderStatusAction(customer.customerId, btn.dataset.ordId, 'demo_set_status', {
-          status: btn.dataset.demoStatus,
-        });
-        renderCabinet(API.getSession());
+      btn.addEventListener('click', async () => {
+        try {
+          await API.updateOrderStatusAction(customer.customerId, btn.dataset.ordId, 'demo_set_status', {
+            status: btn.dataset.demoStatus,
+          });
+          renderCabinet(API.getSession());
+        } catch (err) {
+          UI.toast(err.message, 'danger');
+        }
       });
     });
   }
@@ -754,10 +771,14 @@
     `;
 
     panel.querySelectorAll('[data-add-sku]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        API.addItemToAutoOrder(customer.customerId, selectedPet.id, btn.dataset.addSku);
-        UI.toast(`Добавлено в автозаказ для ${selectedPet.name}`, 'success');
-        renderCabinet(API.getSession());
+      btn.addEventListener('click', async () => {
+        try {
+          await API.addItemToAutoOrder(customer.customerId, selectedPet.id, btn.dataset.addSku);
+          UI.toast(`Добавлено в автозаказ для ${selectedPet.name}`, 'success');
+          renderCabinet(API.getSession());
+        } catch (err) {
+          UI.toast(err.message, 'danger');
+        }
       });
     });
   }
@@ -804,21 +825,25 @@
       </form>
     `);
 
-    document.getElementById('edit-pet-form').addEventListener('submit', (e) => {
+    document.getElementById('edit-pet-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      API.updatePet(customerId, pet.id, {
-        name: fd.get('name'),
-        breed: fd.get('breed'),
-        age: fd.get('age'),
-        weightKg: fd.get('weightKg') ? Number(fd.get('weightKg')) : null,
-        currentFood: fd.get('currentFood'),
-        notes: fd.get('notes'),
-        birthday: fd.get('birthday'),
-      });
-      closeModal();
-      UI.toast('Паспорт питомца обновлён', 'success');
-      renderCabinet(API.getSession());
+      try {
+        const fd = new FormData(e.target);
+        await API.updatePet(customerId, pet.id, {
+          name: fd.get('name'),
+          breed: fd.get('breed'),
+          age: fd.get('age'),
+          weightKg: fd.get('weightKg') ? Number(fd.get('weightKg')) : null,
+          currentFood: fd.get('currentFood'),
+          notes: fd.get('notes'),
+          birthday: fd.get('birthday'),
+        });
+        closeModal();
+        UI.toast('Паспорт питомца обновлён', 'success');
+        renderCabinet(API.getSession());
+      } catch (err) {
+        UI.toast(err.message, 'danger');
+      }
     });
   }
 
@@ -855,25 +880,29 @@
         els.modalPanel.querySelectorAll('[data-sp]').forEach((b) => b.setAttribute('aria-pressed', b === btn));
       });
     });
-    document.getElementById('add-pet-form').addEventListener('submit', (e) => {
+    document.getElementById('add-pet-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      const pet = API.addPet(customerId, {
-        species,
-        name: fd.get('name'),
-        notes: fd.get('notes'),
-      });
-      activePetId = pet.id;
-      closeModal();
-      UI.toast('Питомец добавлен', 'success');
-      renderCabinet(API.getSession());
+      try {
+        const fd = new FormData(e.target);
+        const pet = await API.addPet(customerId, {
+          species,
+          name: fd.get('name'),
+          notes: fd.get('notes'),
+        });
+        activePetId = pet.id;
+        closeModal();
+        UI.toast('Питомец добавлен', 'success');
+        renderCabinet(API.getSession());
+      } catch (err) {
+        UI.toast(err.message, 'danger');
+      }
     });
   }
 
   function openProfileSettingsModal(customer) {
     const pvzOptions = (selected) =>
       `<option value="">Выберите пункт выдачи</option>` +
-      cfg.pvzList
+      API.getPvzList()
         .map(
           (p) =>
             `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${UI.escapeHtml(p.title)} (${UI.escapeHtml(p.address)})</option>`
@@ -942,31 +971,39 @@
       </form>
     `);
 
-    document.getElementById('bind-card-btn').addEventListener('click', () => {
-      API.updateCustomer(customer.customerId, {
-        boundCard: { masked: '•••• 9104', brand: 'МИР', verifiedAt: new Date().toISOString() },
-      });
-      UI.toast('Подтверждено через бота: списан и возвращён 1 ₽, карта МИР •••• 9104 привязана', 'success');
-      closeModal();
-      renderCabinet(API.getSession());
+    document.getElementById('bind-card-btn').addEventListener('click', async () => {
+      try {
+        await API.updateCustomer(customer.customerId, {
+          boundCard: { masked: '•••• 9104', brand: 'МИР', verifiedAt: new Date().toISOString() },
+        });
+        UI.toast('Подтверждено через бота: списан и возвращён 1 ₽, карта МИР •••• 9104 привязана', 'success');
+        closeModal();
+        renderCabinet(API.getSession());
+      } catch (err) {
+        UI.toast(err.message, 'danger');
+      }
     });
 
-    document.getElementById('settings-form').addEventListener('submit', (e) => {
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      API.updateCustomer(customer.customerId, {
-        favouritePvzId: fd.get('favouritePvzId'),
-        backupPvzId: fd.get('backupPvzId'),
-        homeAddress: fd.get('homeAddress'),
-        homeApartment: fd.get('homeApartment'),
-        preferredContactTime: fd.get('preferredContactTime'),
-        workAddress: fd.get('workAddress'),
-        preferredMessenger: fd.get('preferredMessenger'),
-        ownerBirthday: fd.get('ownerBirthday'),
-      });
-      closeModal();
-      UI.toast('Настройки профиля сохранены (смена ПВЗ подтверждается в боте)', 'success');
-      renderCabinet(API.getSession());
+      try {
+        const fd = new FormData(e.target);
+        await API.updateCustomer(customer.customerId, {
+          favouritePvzId: fd.get('favouritePvzId'),
+          backupPvzId: fd.get('backupPvzId'),
+          homeAddress: fd.get('homeAddress'),
+          homeApartment: fd.get('homeApartment'),
+          preferredContactTime: fd.get('preferredContactTime'),
+          workAddress: fd.get('workAddress'),
+          preferredMessenger: fd.get('preferredMessenger'),
+          ownerBirthday: fd.get('ownerBirthday'),
+        });
+        closeModal();
+        UI.toast('Настройки профиля сохранены (смена ПВЗ подтверждается в боте)', 'success');
+        renderCabinet(API.getSession());
+      } catch (err) {
+        UI.toast(err.message, 'danger');
+      }
     });
   }
 
@@ -1061,7 +1098,7 @@
         </form>
       `;
       UI.bindPhoneInput(document.getElementById('guest-chat-phone'));
-      document.getElementById('guest-chat-form').addEventListener('submit', (e) => {
+      document.getElementById('guest-chat-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const ph = document.getElementById('guest-chat-phone').value;
         const cap = document.getElementById('guest-chat-captcha').value.trim();
@@ -1074,9 +1111,13 @@
           UI.toast('Неверный ответ на антиспам-проверку', 'danger');
           return;
         }
-        chatVerifiedGuestPhone = ph;
-        API.sendChatMessage({ phone: ph, channel: 'site', text: txt });
-        renderChatDrawer();
+        try {
+          chatVerifiedGuestPhone = ph;
+          await API.sendChatMessage({ phone: ph, channel: 'site', text: txt });
+          renderChatDrawer();
+        } catch (err) {
+          UI.toast(err.message, 'danger');
+        }
       });
     } else {
       els.chatFoot.innerHTML = `
@@ -1085,17 +1126,21 @@
           <button type="submit" class="btn btn-primary btn-sm">Отпр.</button>
         </form>
       `;
-      document.getElementById('auth-chat-form').addEventListener('submit', (e) => {
+      document.getElementById('auth-chat-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const input = document.getElementById('auth-chat-input');
-        API.sendChatMessage({
-          customerId: session ? session.customerId : null,
-          phone: chatVerifiedGuestPhone,
-          channel: 'site',
-          text: input.value,
-        });
-        input.value = '';
-        renderChatDrawer();
+        try {
+          await API.sendChatMessage({
+            customerId: session ? session.customerId : null,
+            phone: chatVerifiedGuestPhone,
+            channel: 'site',
+            text: input.value,
+          });
+          input.value = '';
+          renderChatDrawer();
+        } catch (err) {
+          UI.toast(err.message, 'danger');
+        }
       });
     }
   }
@@ -1207,12 +1252,12 @@
     });
 
     document.querySelectorAll('[data-demo-entry]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const mode = btn.dataset.demoEntry;
         if (mode === 'reset') {
-          API.resetDemoDB();
+          await API.resetDemoDB();
           chatVerifiedGuestPhone = null;
-          UI.toast('Демо-база сброшена в исходное состояние');
+          UI.toast('База пилота сброшена в исходное состояние');
         } else {
           API.autoLoginViaEntry(mode);
           UI.toast(`Выполнен бесшовный вход (${mode})`, 'success');
@@ -1221,8 +1266,9 @@
       });
     });
 
-    // Живая синхронизация при ответах консультанта или выдаче заказа на ПВЗ в соседней вкладке
+    // Живая синхронизация между вкладками и через Beget n8n между устройствами
     window.addEventListener('storage', () => renderApp());
+    API.startLiveSync(() => renderApp());
 
     renderApp();
   }

@@ -1,14 +1,20 @@
 /**
- * Адаптер интеграции с n8n / 1C / ЮKassa / Telegram WebApp / Max Bridge.
- * В demoMode (по умолчанию) эмулирует весь жизненный цикл и синхронизирует состояние
- * между клиентским сайтом, порталом ПВЗ и очередью консультантов через localStorage.
+ * Адаптер интеграции с Beget n8n (/webhook/zoo-pilot) <-> Mac mini (Ollama + 1C + Telegram).
+ * При demoMode = false синхронизирует состояние в реальном времени между всеми устройствами,
+ * а также кэширует последний снимок в localStorage для мгновенного рендера.
  */
 window.ZooAPI = (function () {
-  const DB_KEY = 'prosto_zoo_db_v1';
+  const DB_KEY = 'prosto_zoo_db_v2';
   const SESSION_KEY = 'prosto_zoo_session_v1';
   const STAFF_SESSION_KEY = 'prosto_zoo_staff_session_v1';
 
   const cfg = window.APP_CONFIG;
+  let lastMeta = { mode: 'local', macBridgeOnline: false, macBridgeLastSeen: null };
+  let syncTimer = null;
+
+  function isLive() {
+    return !cfg.integrations.demoMode && Boolean(cfg.integrations.livePilotUrl);
+  }
 
   function randomId(prefix, len = 8) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,7 +28,6 @@ window.ZooAPI = (function () {
   function createInitialDB() {
     const now = Date.now();
     return {
-      // Демо-клиенты из 1С (телефон никогда не передаётся в URL — только внутренний customerId)
       customers: {
         '79001112233': {
           customerId: 'cst_9K4M2P7X8Q',
@@ -34,8 +39,8 @@ window.ZooAPI = (function () {
           bonusPoints: 480,
           preferredMessenger: 'telegram',
           preferredContactTime: '18:00–20:00',
-          favouritePvzId: 'pvz-irk-1',
-          backupPvzId: 'pvz-irk-2',
+          favouritePvzId: 'pvz-irk-piskunova',
+          backupPvzId: 'pvz-irk-sergeeva',
           homeAddress: 'г. Иркутск, ул. Карла Маркса, д. 28',
           homeApartment: 'кв. 42',
           workAddress: 'г. Иркутск, ул. Ленина, д. 11',
@@ -56,9 +61,9 @@ window.ZooAPI = (function () {
           bonusPoints: 90,
           preferredMessenger: 'max',
           preferredContactTime: '12:00–14:00',
-          favouritePvzId: 'pvz-ang-1',
-          backupPvzId: 'pvz-irk-1',
-          homeAddress: 'г. Ангарск, 18-й мкр, д. 12',
+          favouritePvzId: 'pvz-ang-22',
+          backupPvzId: 'pvz-irk-piskunova',
+          homeAddress: 'г. Ангарск, 22-й мкр, д. 12',
           homeApartment: '',
           workAddress: '',
           ownerBirthday: '',
@@ -69,7 +74,6 @@ window.ZooAPI = (function () {
           ],
         },
       },
-
       petsByCustomer: {
         cst_9K4M2P7X8Q: [
           {
@@ -80,7 +84,7 @@ window.ZooAPI = (function () {
             breed: 'Британская короткошёрстная',
             age: '4 года',
             weightKg: 4.8,
-            currentFood: 'ProBalance Sterilised, индейка (1,5 кг)',
+            currentFood: 'ProBalance Gourmet Diet с говядиной и ягненком, 1,8 кг',
             notes: 'Чувствительное пищеварение, ест строго по норме',
             birthday: '2022-04-08',
             photo: cfg.photos.catStudio,
@@ -96,7 +100,7 @@ window.ZooAPI = (function () {
             breed: 'Вельш-корги пемброк',
             age: '2 года',
             weightKg: 11.4,
-            currentFood: 'Grandorf Lamb & Rice Mini (3 кг)',
+            currentFood: 'ProBalance Starter / ягнёнок для активных собак',
             notes: 'Активный на прогулках, исключить курицу и кукурузу',
             birthday: '2024-07-19',
             photo: cfg.photos.dogStudio,
@@ -114,7 +118,7 @@ window.ZooAPI = (function () {
             breed: 'Домашняя короткошёрстная',
             age: '6 лет',
             weightKg: 4.1,
-            currentFood: 'Sirius для домашних кошек (1,5 кг)',
+            currentFood: 'ProBalance HAIR&BEAUTY, 400 г',
             notes: 'Малоактивная, склонна к набору веса',
             birthday: '',
             photo: cfg.photos.catStudio,
@@ -124,89 +128,35 @@ window.ZooAPI = (function () {
           },
         ],
       },
-
-      // Подборка товаров в системе — видна ТОЛЬКО авторизованным и фильтруется под выбранного питомца
+      pvzList: cfg.pvzList,
       catalog: [
         {
-          id: 'sku-cat-1',
+          id: '38 PB 264',
           barcode: '4607001234561',
           species: 'cat',
-          title: 'ProBalance Sterilised Sensitive, индейка и рис',
-          weight: '1,5 кг',
-          customerPriceRub: 1089,
-          marketplacePriceRub: 1100,
-          marginPercent: 32,
-          reason: 'Подобран под вес 4,8 кг и чувствительное пищеварение',
+          title: 'ProBalance Gourmet Diet Корм сухой д/кош. с говядиной и ягненком | 1,8 кг (1С)',
+          weight: '1,8 кг',
+          customerPriceRub: 777,
+          marketplacePriceRub: 785,
+          marginPercent: 31,
+          reason: 'Реальная позиция 1С (арт. 38 PB 264), бережный рацион',
           photo: cfg.photos.bowlKibble,
           tags: ['sensitive', 'sterilised'],
         },
         {
-          id: 'sku-cat-2',
-          barcode: '4607001234998',
-          species: 'cat',
-          title: 'Крем-лакомство с лососем для вывода шерсти (4 шт.)',
-          weight: '60 г',
-          customerPriceRub: 238,
-          marketplacePriceRub: 245,
-          marginPercent: 46,
-          reason: 'Щадящий состав без злаков, удобно давать между кормлениями',
-          photo: cfg.photos.unbrandedBags,
-          tags: ['sensitive', 'sterilised'],
-        },
-        {
-          id: 'sku-cat-3',
-          barcode: '4607001234770',
-          species: 'cat',
-          title: 'Sirius Indoor Chicken & Herbs, для домашних кошек',
-          weight: '1,5 кг',
-          customerPriceRub: 890,
-          marketplacePriceRub: 905,
-          marginPercent: 34,
-          reason: 'Умеренная калорийность для спокойных домашних кошек',
-          photo: cfg.photos.bowlKibble,
-          tags: ['sterilised'],
-        },
-        {
-          id: 'sku-dog-1',
+          id: '40 PB 032',
           barcode: '4607009876543',
           species: 'dog',
-          title: 'Grandorf Lamb & Rice Mini, ягнёнок с рисом',
+          title: 'ProBalance Starter Корм сухой д/щенков и собак | 3 кг (1С)',
           weight: '3 кг',
-          customerPriceRub: 2670,
-          marketplacePriceRub: 2700,
-          marginPercent: 28,
-          reason: 'Монобелок ягнёнка — строго без курицы и кукурузы',
-          photo: cfg.photos.unbrandedBags,
-          tags: ['no_chicken', 'active'],
-        },
-        {
-          id: 'sku-dog-2',
-          barcode: '4607009876116',
-          species: 'dog',
-          title: 'Сушёное лёгкое говяжье для дрессировки',
-          weight: '150 г',
-          customerPriceRub: 345,
-          marketplacePriceRub: 360,
-          marginPercent: 48,
-          reason: 'Гипоаллергенное поощрение на прогулках',
+          customerPriceRub: 806,
+          marketplacePriceRub: 814,
+          marginPercent: 29,
+          reason: 'Реальная позиция 1С (арт. 40 PB 032), без курицы',
           photo: cfg.photos.bowlKibble,
           tags: ['no_chicken', 'active'],
         },
-        {
-          id: 'sku-other-1',
-          barcode: '4607005551112',
-          species: 'other',
-          title: 'Базовый гранулированный рацион + травяная смесь',
-          weight: '1 кг',
-          customerPriceRub: 540,
-          marketplacePriceRub: 550,
-          marginPercent: 35,
-          reason: 'Сбалансированный повседневный рацион по рекомендациям консультанта',
-          photo: cfg.photos.unbrandedBags,
-          tags: [],
-        },
       ],
-
       orders: [
         {
           orderId: 'ORD-7492-MK',
@@ -214,63 +164,19 @@ window.ZooAPI = (function () {
           customerId: 'cst_9K4M2P7X8Q',
           petId: 'ZM-7K4Q-29',
           petName: 'Марсель',
-          pvzId: 'pvz-irk-1',
-          status: 'ready_pvz', // auto_created | packed | ready_pvz | received | cancelled
+          pvzId: 'pvz-irk-piskunova',
+          status: 'ready_pvz',
           createdAt: new Date(now - 3 * 86400000).toISOString(),
           editWindowEndsAt: new Date(now - 2 * 86400000).toISOString(),
           estimatedDeliveryText: 'Уже в пункте выдачи',
-          isFoodOnlyInspectionReturn: true,
           items: [
-            {
-              skuId: 'sku-cat-1',
-              barcode: '4607001234561',
-              title: 'ProBalance Sterilised Sensitive, индейка и рис, 1,5 кг',
-              qty: 1,
-              priceRub: 1089,
-              isFood: true,
-              refused: false,
-            },
-            {
-              skuId: 'sku-cat-2',
-              barcode: '4607001234998',
-              title: 'Крем-лакомство с лососем (4 шт.)',
-              qty: 1,
-              priceRub: 238,
-              isFood: true,
-              refused: false,
-            },
-          ],
-          paymentStatus: 'awaiting_pvz', // awaiting_pvz | charged | refunded
-          receiptUrl: null,
-        },
-        {
-          orderId: 'ORD-8120-BR',
-          qrToken: 'PZ:ORD-8120-BR:4190',
-          customerId: 'cst_9K4M2P7X8Q',
-          petId: 'ZM-3M9P-14',
-          petName: 'Бруно',
-          pvzId: 'pvz-irk-1',
-          status: 'auto_created',
-          createdAt: new Date(now - 2 * 3600000).toISOString(),
-          editWindowEndsAt: new Date(now + 22 * 3600000).toISOString(),
-          estimatedDeliveryText: 'Доставка в ПВЗ через 3–5 дней',
-          items: [
-            {
-              skuId: 'sku-dog-1',
-              barcode: '4607009876543',
-              title: 'Grandorf Lamb & Rice Mini, ягнёнок с рисом, 3 кг',
-              qty: 1,
-              priceRub: 2670,
-              isFood: true,
-              refused: false,
-            },
+            { skuId: '38 PB 264', barcode: '4607001234561', title: 'ProBalance Gourmet Diet Корм сухой д/кош., 1,8 кг (1С)', qty: 1, priceRub: 777, isFood: true, refused: false },
+            { skuId: '32 PB 654', barcode: '4607001234998', title: 'ProBalance HAIR&BEAUTY Корм сухой д/кошек, 400 гр (1С)', qty: 1, priceRub: 190, isFood: true, refused: false },
           ],
           paymentStatus: 'awaiting_pvz',
           receiptUrl: null,
         },
       ],
-
-      // Очередь диалогов Postgres (Telegram / Max / Site chat) -> n8n -> Ollama + Консультант
       chatThreads: [
         {
           threadId: 'thr_9K4M2P',
@@ -279,38 +185,21 @@ window.ZooAPI = (function () {
           customerName: 'Анна Соколова',
           channel: 'telegram',
           assignedConsultant: 'Мария К.',
-          status: 'waiting_consultant', // waiting_consultant | answered | handed_over | closed_no_reply
+          status: 'waiting_consultant',
           createdAt: new Date(now - 3 * 60000).toISOString(),
           medicalFlag: false,
           handoverCount: 0,
           messages: [
-            {
-              id: 'msg-1',
-              sender: 'customer',
-              text: 'Здравствуйте! У Марселя в последние дни стал хуже аппетит, может стоит сменить вкус с индейки на лосось? Или показать врачу?',
-              ts: new Date(now - 2 * 60000).toISOString(),
-            },
+            { id: 'msg-1', sender: 'customer', text: 'Здравствуйте! У Марселя в последние дни стал хуже аппетит, стоит ли сменить рацион?', ts: new Date(now - 2 * 60000).toISOString() },
           ],
-          ollamaDraft:
-            'Здравствуйте, Анна! Вижу по паспорту Марселя (ZM-7K4Q-29), что у него чувствительное пищеварение и корма осталось примерно на 6 дней. При снижении аппетита лучше не менять рацион резко: сначала исключить недомогание. Могу записать вас на бесплатную онлайн-консультацию ветеринара (она доступна на вашем уровне «Золото»), а после неё скорректируем подборку.',
+          ollamaDraft: 'Здравствуйте, Анна! По паспорту Марселя (ZM-7K4Q-29) вижу чувствительное пищеварение. При снижении аппетита лучше не менять корм резко — можем записать на бесплатную консультацию ветеринара.',
           approvedExamplesUsed: 2,
         },
       ],
-
-      // Лог обучения ИИ (вопрос, черновик, финальный ответ, действие консультанта)
       aiLearningLog: [],
-
-      // Статистика выдач ПВЗ и начислений
       pvzStats: {
-        'pvz-irk-1': {
-          issuedCount: 18,
-          turnoverRub: 32400,
-          pvzEarningsRub: 2430,
-          employeeEarningsRub: 810,
-        },
+        'pvz-irk-piskunova': { issuedCount: 18, turnoverRub: 32400, pvzEarningsRub: 2430, employeeEarningsRub: 810, lookupBonusRub: 0 },
       },
-
-      // Лиды из сканера цен ("Узнать цену") + задачи возврата в n8n
       n8nEvents: [],
     };
   }
@@ -330,27 +219,84 @@ window.ZooAPI = (function () {
   }
 
   function saveDB(db) {
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    if (db) {
+      localStorage.setItem(DB_KEY, JSON.stringify(db));
+    }
   }
 
-  function resetDemoDB() {
-    const fresh = createInitialDB();
-    saveDB(fresh);
-    localStorage.removeItem(SESSION_KEY);
-    return fresh;
-  }
-
-  // Безопасный вызов n8n webhook при demoMode = false
-  async function postWebhook(endpoint, payload) {
-    if (cfg.integrations.demoMode) return null;
-    const url = cfg.integrations.n8nBaseUrl.replace(/\/$/, '') + endpoint;
-    const res = await fetch(url, {
+  async function callPilot(action, payload = {}) {
+    const res = await fetch(cfg.integrations.livePilotUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ action, ...payload }),
     });
-    if (!res.ok) throw new Error('Ошибка интеграции n8n: ' + res.status);
-    return res.json();
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error((data && data.error) || 'Ошибка ответа сервера n8n');
+    }
+    if (data.mode) {
+      lastMeta = {
+        mode: data.mode,
+        macBridgeOnline: Boolean(data.macBridgeOnline),
+        macBridgeLastSeen: data.macBridgeLastSeen || null,
+      };
+    }
+    if (data.db) {
+      saveDB(data.db);
+    }
+    return data;
+  }
+
+  async function syncFromServer() {
+    if (!isLive()) return loadDB();
+    try {
+      const res = await fetch(`${cfg.integrations.livePilotUrl}?action=get_state&_t=${Date.now()}`);
+      const data = await res.json();
+      if (data && data.ok && data.db) {
+        lastMeta = {
+          mode: data.mode || 'live_beget_n8n',
+          macBridgeOnline: Boolean(data.macBridgeOnline),
+          macBridgeLastSeen: data.macBridgeLastSeen || null,
+        };
+        const prev = localStorage.getItem(DB_KEY);
+        const next = JSON.stringify(data.db);
+        if (prev !== next) {
+          localStorage.setItem(DB_KEY, next);
+          return { changed: true, db: data.db, meta: lastMeta };
+        }
+        return { changed: false, db: data.db, meta: lastMeta };
+      }
+    } catch {
+      // Тихо работаем на кэше при временной потере сети
+    }
+    return { changed: false, db: loadDB(), meta: lastMeta };
+  }
+
+  function startLiveSync(onChange) {
+    if (syncTimer) clearInterval(syncTimer);
+    if (!isLive()) return;
+    syncFromServer().then((r) => {
+      if (r && r.changed && typeof onChange === 'function') onChange(r);
+    });
+    syncTimer = setInterval(async () => {
+      const r = await syncFromServer();
+      if (r && r.changed && typeof onChange === 'function') onChange(r);
+    }, cfg.integrations.syncIntervalMs || 3500);
+  }
+
+  function getBridgeStatus() {
+    return { isLive: isLive(), ...lastMeta };
+  }
+
+  async function resetDemoDB() {
+    localStorage.removeItem(SESSION_KEY);
+    if (isLive()) {
+      const data = await callPilot('reset_demo');
+      return data.db;
+    }
+    const fresh = createInitialDB();
+    saveDB(fresh);
+    return fresh;
   }
 
   function getSession() {
@@ -383,45 +329,48 @@ window.ZooAPI = (function () {
     localStorage.removeItem(SESSION_KEY);
   }
 
-  // Поиск клиента по customerId (внутренний ID, никогда не телефон в URL)
   function getCustomerById(customerId) {
     const db = loadDB();
-    const customer = Object.values(db.customers).find((c) => c.customerId === customerId);
+    const customer = Object.values(db.customers || {}).find((c) => c.customerId === customerId);
     if (!customer) return null;
-    const pets = db.petsByCustomer[customerId] || [];
-    const orders = db.orders.filter((o) => o.customerId === customerId);
-    const threads = db.chatThreads.filter((t) => t.customerId === customerId);
+    const pets = (db.petsByCustomer && db.petsByCustomer[customerId]) || [];
+    const orders = (db.orders || []).filter((o) => o.customerId === customerId);
+    const threads = (db.chatThreads || []).filter((t) => t.customerId === customerId);
     return { customer, pets, orders, threads };
   }
 
-  // Шаг 1-2 авторизации: запрос одноразового кода
+  function getPvzList() {
+    const db = loadDB();
+    return Array.isArray(db.pvzList) && db.pvzList.length ? db.pvzList : cfg.pvzList;
+  }
+
   async function requestAuthCode({ phone, channel, consentAccepted }) {
     if (!consentAccepted) throw new Error('Необходимо согласие на обработку номера телефона');
     const norm = window.BrandUI.normalizePhoneDigits(phone);
     if (!/^7\d{10}$/.test(norm)) throw new Error('Введите корректный номер телефона +7');
 
-    await postWebhook(cfg.integrations.endpoints.sendCode, { phone: norm, channel });
+    if (isLive()) {
+      return await callPilot('send_code', { phone, channel, consentAccepted });
+    }
+
     const db = loadDB();
-    const existsIn1C = Boolean(db.customers[norm]);
-    return {
-      ok: true,
-      channel,
-      existsIn1C,
-      demoCodeHint: '1234',
-    };
+    return { ok: true, channel, existsIn1C: Boolean(db.customers[norm]), demoCodeHint: '1234' };
   }
 
-  // Шаг 3: проверка 4-значного кода
   async function verifyAuthCode({ phone, code, channel }) {
     const norm = window.BrandUI.normalizePhoneDigits(phone);
-    if (String(code).trim().length !== 4) {
-      throw new Error('Введите 4-значный код');
-    }
-    if (cfg.integrations.demoMode && String(code).trim() !== '1234') {
-      throw new Error('Неверный код (в демо-режиме используйте 1234)');
-    }
-    await postWebhook(cfg.integrations.endpoints.verifyCode, { phone: norm, code, channel });
+    if (String(code).trim().length !== 4) throw new Error('Введите 4-значный код');
 
+    if (isLive()) {
+      const res = await callPilot('verify_code', { phone, code, channel });
+      if (res.status === 'existing' && res.customer) {
+        const sess = setSession(res.customer.customerId, 'browser');
+        return { status: 'existing', session: sess, customer: res.customer };
+      }
+      return { status: 'new_needs_onboarding', phoneNormalized: res.phoneNormalized || norm };
+    }
+
+    if (String(code).trim() !== '1234') throw new Error('Неверный код (используйте 1234)');
     const db = loadDB();
     const existing = db.customers[norm];
     if (existing) {
@@ -431,16 +380,19 @@ window.ZooAPI = (function () {
     return { status: 'new_needs_onboarding', phoneNormalized: norm };
   }
 
-  // Шаг 4 для нового клиента: имя + вид питомца -> мгновенный кабинет + старт чата с ИИ
   async function completeNewCustomerRegistration({ phone, name, species }) {
+    if (isLive()) {
+      const res = await callPilot('complete_registration', { phone, name, species });
+      const sess = setSession(res.customer.customerId, 'browser');
+      return { session: sess, customer: res.customer, pet: res.pet, thread: res.thread };
+    }
+
     const norm = window.BrandUI.normalizePhoneDigits(phone);
     const cleanName = String(name || '').trim();
     if (!cleanName) throw new Error('Укажите ваше имя');
-
     const db = loadDB();
     const customerId = randomId('cst', 10);
     const nowIso = new Date().toISOString();
-
     const customer = {
       customerId,
       phone: window.BrandUI.formatRuPhone(norm),
@@ -451,7 +403,7 @@ window.ZooAPI = (function () {
       bonusPoints: 0,
       preferredMessenger: 'telegram',
       preferredContactTime: '',
-      favouritePvzId: '', // ПВЗ выбирается позже
+      favouritePvzId: '',
       backupPvzId: '',
       homeAddress: '',
       homeApartment: '',
@@ -463,14 +415,12 @@ window.ZooAPI = (function () {
         { type: 'auto_order', version: cfg.legal.consentTextVersion, timestamp: nowIso },
       ],
     };
-
-    const speciesMap = {
-      cat: { label: 'Кошка', photo: cfg.photos.catStudio, food: 'Подбирает консультант', tags: ['cat'] },
-      dog: { label: 'Собака', photo: cfg.photos.dogStudio, food: 'Подбирает консультант', tags: ['dog'] },
-      other: { label: 'Другой питомец', photo: cfg.photos.bowlKibble, food: 'Подбирает консультант', tags: ['other'] },
+    const spMap = {
+      cat: { label: 'Кошка', photo: cfg.photos.catStudio },
+      dog: { label: 'Собака', photo: cfg.photos.dogStudio },
+      other: { label: 'Другой питомец', photo: cfg.photos.bowlKibble },
     };
-    const sp = speciesMap[species] || speciesMap.cat;
-
+    const sp = spMap[species] || spMap.cat;
     const pet = {
       id: 'ZM-' + randomId('', 4) + '-' + String(Math.floor(10 + Math.random() * 89)),
       name: species === 'cat' ? 'Новый кот' : species === 'dog' ? 'Новая собака' : 'Питомец',
@@ -479,19 +429,16 @@ window.ZooAPI = (function () {
       breed: 'Уточняется в чате',
       age: 'Не указан',
       weightKg: null,
-      currentFood: sp.food,
+      currentFood: 'Подбирает консультант',
       notes: 'Заполните детали или расскажите консультанту в чате',
       birthday: '',
       photo: sp.photo,
       daysRemaining: 14,
       autoOrderEnabled: true,
-      tags: sp.tags,
+      tags: [species || 'cat'],
     };
-
     db.customers[norm] = customer;
     db.petsByCustomer[customerId] = [pet];
-
-    // Создаём тред чата: ИИ приветствует первым, затем подключается консультант
     const thread = {
       threadId: randomId('thr', 6),
       customerId,
@@ -503,25 +450,15 @@ window.ZooAPI = (function () {
       createdAt: nowIso,
       medicalFlag: false,
       handoverCount: 0,
-      messages: [
-        {
-          id: randomId('m', 6),
-          sender: 'ai',
-          text: `${cfg.integrations.ai.botSelfIntro} Расскажите, пожалуйста, какой возраст, вес и текущий рацион у вашего питомца (${sp.label.toLowerCase()}) — консультант уже подключается к диалогу.`,
-          ts: nowIso,
-        },
-      ],
-      ollamaDraft: `Здравствуйте, ${cleanName}! Рада знакомству. Подскажите породу и примерный возраст питомца, а также какой корм он ест сейчас — подберём оптимальный рацион без наценок.`,
+      messages: [{ id: randomId('m', 6), sender: 'ai', text: cfg.integrations.ai.botSelfIntro, ts: nowIso }],
+      ollamaDraft: `Здравствуйте, ${cleanName}! Подскажите породу и возраст питомца.`,
       approvedExamplesUsed: 1,
     };
     db.chatThreads.unshift(thread);
     saveDB(db);
-
-    const sess = setSession(customerId, 'browser');
-    return { session: sess, customer, pet, thread };
+    return { session: setSession(customerId, 'browser'), customer, pet, thread };
   }
 
-  // Бесшовный вход через Telegram Mini App / Max Bridge / Magic Link
   function autoLoginViaEntry(entryType) {
     const db = loadDB();
     const demoCustomer = db.customers['79001112233'];
@@ -529,17 +466,24 @@ window.ZooAPI = (function () {
     return setSession(demoCustomer.customerId, entryType);
   }
 
-  function updateCustomer(customerId, patch) {
+  async function updateCustomer(customerId, patch) {
+    if (isLive()) {
+      const res = await callPilot('update_customer', { customerId, patch });
+      return res.customer;
+    }
     const db = loadDB();
     const entry = Object.entries(db.customers).find(([, c]) => c.customerId === customerId);
     if (!entry) throw new Error('Доступ запрещён');
-    const [key, current] = entry;
-    db.customers[key] = { ...current, ...patch };
+    db.customers[entry[0]] = { ...entry[1], ...patch };
     saveDB(db);
-    return db.customers[key];
+    return db.customers[entry[0]];
   }
 
-  function updatePet(customerId, petId, patch) {
+  async function updatePet(customerId, petId, patch) {
+    if (isLive()) {
+      const res = await callPilot('update_pet', { customerId, petId, patch });
+      return res.pet;
+    }
     const db = loadDB();
     const pets = db.petsByCustomer[customerId];
     if (!pets) throw new Error('Доступ запрещён');
@@ -550,113 +494,90 @@ window.ZooAPI = (function () {
     return pets[idx];
   }
 
-  function addPet(customerId, petData) {
+  async function addPet(customerId, petData) {
+    if (isLive()) {
+      const res = await callPilot('add_pet', { customerId, petData });
+      return res.pet;
+    }
     const db = loadDB();
-    if (!db.petsByCustomer[customerId]) throw new Error('Доступ запрещён');
-    const species = petData.species || 'cat';
+    const sp = petData.species || 'cat';
     const pet = {
       id: 'ZM-' + randomId('', 4) + '-' + String(Math.floor(10 + Math.random() * 89)),
       name: String(petData.name || 'Питомец').trim(),
-      species,
-      speciesLabel: species === 'cat' ? 'Кошка' : species === 'dog' ? 'Собака' : 'Другой питомец',
+      species: sp,
+      speciesLabel: sp === 'cat' ? 'Кошка' : sp === 'dog' ? 'Собака' : 'Другой питомец',
       breed: petData.breed || 'Не указана',
       age: petData.age || 'Не указан',
       weightKg: petData.weightKg ? Number(petData.weightKg) : null,
       currentFood: petData.currentFood || 'Подбирает консультант',
       notes: petData.notes || '',
       birthday: petData.birthday || '',
-      photo: species === 'dog' ? cfg.photos.dogStudio : species === 'cat' ? cfg.photos.catStudio : cfg.photos.bowlKibble,
+      photo: sp === 'dog' ? cfg.photos.dogStudio : sp === 'cat' ? cfg.photos.catStudio : cfg.photos.bowlKibble,
       daysRemaining: 14,
       autoOrderEnabled: true,
-      tags: [species],
+      tags: [sp],
     };
     db.petsByCustomer[customerId].push(pet);
     saveDB(db);
     return pet;
   }
 
-  // Строгая фильтрация подборки только под выбранного питомца
   function getRecommendationsForPet(customerId, petId) {
     const db = loadDB();
-    const pets = db.petsByCustomer[customerId] || [];
+    const pets = (db.petsByCustomer && db.petsByCustomer[customerId]) || [];
     const pet = pets.find((p) => p.id === petId);
     if (!pet) return [];
     const hasNoChicken = (pet.tags || []).includes('no_chicken') || /куриц/i.test(pet.notes || '');
-    return db.catalog.filter((sku) => {
+    return (db.catalog || []).filter((sku) => {
       if (sku.species !== pet.species) return false;
       if (hasNoChicken && /chicken|куриц/i.test(sku.title)) return false;
       return true;
     });
   }
 
-  function addItemToAutoOrder(customerId, petId, skuId) {
+  async function addItemToAutoOrder(customerId, petId, skuId) {
+    if (isLive()) {
+      const res = await callPilot('add_to_order', { customerId, petId, skuId });
+      return res.order;
+    }
     const db = loadDB();
     const pets = db.petsByCustomer[customerId] || [];
     const pet = pets.find((p) => p.id === petId);
     const sku = db.catalog.find((s) => s.id === skuId);
     const customer = Object.values(db.customers).find((c) => c.customerId === customerId);
     if (!pet || !sku || !customer) throw new Error('Не найдено');
-
-    let order = db.orders.find(
-      (o) => o.customerId === customerId && o.petId === petId && o.status === 'auto_created'
-    );
-    if (!order) {
-      const oid = 'ORD-' + Math.floor(1000 + Math.random() * 8999) + '-NW';
-      order = {
-        orderId: oid,
-        qrToken: `PZ:${oid}:${Math.floor(1000 + Math.random() * 8999)}`,
-        customerId,
-        petId,
-        petName: pet.name,
-        pvzId: customer.favouritePvzId || cfg.pvzList[0].id,
-        status: 'auto_created',
-        createdAt: new Date().toISOString(),
-        editWindowEndsAt: new Date(Date.now() + 24 * 3600000).toISOString(),
-        estimatedDeliveryText: 'Доставка в ПВЗ через 3–5 дней',
-        items: [],
-        paymentStatus: 'awaiting_pvz',
-        receiptUrl: null,
-      };
-      db.orders.unshift(order);
-    }
-    const existingItem = order.items.find((i) => i.skuId === sku.id);
-    if (existingItem) {
-      existingItem.qty += 1;
-    } else {
-      order.items.push({
-        skuId: sku.id,
-        barcode: sku.barcode,
-        title: sku.title,
-        qty: 1,
-        priceRub: sku.customerPriceRub,
-        isFood: !/лакомств/i.test(sku.title),
-        refused: false,
-      });
-    }
+    const oid = 'ORD-' + Math.floor(1000 + Math.random() * 8999) + '-NW';
+    const order = {
+      orderId: oid,
+      qrToken: `PZ:${oid}:${Math.floor(1000 + Math.random() * 8999)}`,
+      customerId,
+      petId,
+      petName: pet.name,
+      pvzId: customer.favouritePvzId || getPvzList()[0].id,
+      status: 'auto_created',
+      createdAt: new Date().toISOString(),
+      editWindowEndsAt: new Date(Date.now() + 24 * 3600000).toISOString(),
+      estimatedDeliveryText: 'Доставка в ПВЗ через 3–5 дней',
+      items: [{ skuId: sku.id, barcode: sku.barcode, title: sku.title, qty: 1, priceRub: sku.customerPriceRub, isFood: true, refused: false }],
+      paymentStatus: 'awaiting_pvz',
+      receiptUrl: null,
+    };
+    db.orders.unshift(order);
     saveDB(db);
     return order;
   }
 
-  function updateOrderStatusAction(customerId, orderId, action, payload = {}) {
+  async function updateOrderStatusAction(customerId, orderId, action, payload = {}) {
+    if (isLive()) {
+      const res = await callPilot('order_action', { customerId, orderId, act: action, payload });
+      return res.order;
+    }
     const db = loadDB();
     const order = db.orders.find((o) => o.orderId === orderId && o.customerId === customerId);
     if (!order) throw new Error('Заказ не найден');
-
-    if (action === 'cancel') {
-      order.status = 'cancelled';
-    } else if (action === 'reschedule') {
-      order.estimatedDeliveryText = 'Перенесён: ' + (payload.dateLabel || 'через 3 дня');
-    } else if (action === 'demo_set_status') {
-      order.status = payload.status;
-      if (payload.status === 'ready_pvz') {
-        order.estimatedDeliveryText = 'Уже в пункте выдачи';
-      } else if (payload.status === 'auto_created') {
-        order.editWindowEndsAt = new Date(Date.now() + 22 * 3600000).toISOString();
-        order.estimatedDeliveryText = 'Доставка в ПВЗ через 3–5 дней';
-      } else if (payload.status === 'packed') {
-        order.estimatedDeliveryText = 'Собран на складе, готовится к передаче в ПВЗ';
-      }
-    }
+    if (action === 'cancel') order.status = 'cancelled';
+    else if (action === 'reschedule') order.estimatedDeliveryText = 'Перенесён: ' + (payload.dateLabel || 'через 7 дней');
+    else if (action === 'demo_set_status') order.status = payload.status;
     saveDB(db);
     return order;
   }
@@ -675,170 +596,55 @@ window.ZooAPI = (function () {
     return { current, next, spend, progressPercent };
   }
 
-  // Генерация контекстного черновика Ollama
-  function generateOllamaDraft(db, customer, text) {
-    const pets = customer ? db.petsByCustomer[customer.customerId] || [] : [];
-    const primaryPet = pets[0];
-    const isMedical = /болит|рвот|понос|температур|лечеб|симптом|врач|ветеринар|диагноз|болезн/i.test(text);
-
-    if (isMedical) {
-      return {
-        medicalFlag: true,
-        draft:
-          (customer ? `Здравствуйте, ${customer.name.split(' ')[0]}! ` : 'Здравствуйте! ') +
-          'Вопросы самочувствия питомца требуют внимания специалиста — я передал сообщение нашему консультанту и ветеринарному куратору. Если симптомы острые, пожалуйста, обратитесь в ближайшую клинику очно.',
-      };
-    }
-
-    if (primaryPet) {
-      return {
-        medicalFlag: false,
-        draft: `Здравствуйте${customer ? ', ' + customer.name.split(' ')[0] : ''}! По профилю питомца ${primaryPet.name} (${primaryPet.id}, осталось корма примерно на ${primaryPet.daysRemaining} дн.) мы можем скорректировать подборку или перенести дату автозаказа. Подскажите, что для вас сейчас удобнее?`,
-      };
-    }
-
-    return {
-      medicalFlag: false,
-      draft: 'Здравствуйте! Расскажите, пожалуйста, кто у вас живёт, какой возраст и вес питомца, а также какой корм он сейчас ест — мы подберём подходящий рацион.',
-    };
-  }
-
-  function sendChatMessage({ customerId, phone, channel = 'site', text }) {
+  async function sendChatMessage({ customerId, phone, channel = 'site', text }) {
     const cleanText = String(text || '').trim();
     if (!cleanText) throw new Error('Введите сообщение');
-    const db = loadDB();
-
-    let customer = customerId
-      ? Object.values(db.customers).find((c) => c.customerId === customerId)
-      : null;
-
-    if (!customer && phone) {
-      const norm = window.BrandUI.normalizePhoneDigits(phone);
-      customer = db.customers[norm] || null;
+    if (isLive()) {
+      const res = await callPilot('chat_send', { customerId, phone, channel, text: cleanText });
+      return res.thread;
     }
-
-    const threadIdLookup = customer ? customer.customerId : window.BrandUI.normalizePhoneDigits(phone);
-    let thread = db.chatThreads.find(
-      (t) => (customer && t.customerId === customer.customerId) || t.phoneKey === threadIdLookup
-    );
-
-    const { medicalFlag, draft } = generateOllamaDraft(db, customer, cleanText);
+    const db = loadDB();
     const nowIso = new Date().toISOString();
-
+    let thread = db.chatThreads.find((t) => customerId && t.customerId === customerId);
     if (!thread) {
       thread = {
         threadId: randomId('thr', 6),
-        customerId: customer ? customer.customerId : null,
-        phoneKey: threadIdLookup,
-        phoneMasked: phone ? window.BrandUI.formatRuPhone(phone).replace(/(\+\d\s\(\d{3}\)\s)\d{3}/, '$1•••') : '',
-        customerName: customer ? customer.name : 'Новый гость с сайта',
+        customerId,
+        customerName: 'Гость',
         channel,
         assignedConsultant: 'Мария К.',
         status: 'waiting_consultant',
         createdAt: nowIso,
-        medicalFlag,
+        medicalFlag: false,
         handoverCount: 0,
-        messages: [
-          {
-            id: randomId('m', 6),
-            sender: 'customer',
-            text: cleanText,
-            ts: nowIso,
-          },
-          {
-            id: randomId('m', 6),
-            sender: 'ai',
-            text: cfg.integrations.ai.botSelfIntro,
-            ts: nowIso,
-          },
-        ],
-        ollamaDraft: draft,
-        approvedExamplesUsed: 3,
+        messages: [{ id: randomId('m', 6), sender: 'customer', text: cleanText, ts: nowIso }],
+        ollamaDraft: 'Готовлю черновик...',
+        approvedExamplesUsed: 1,
       };
       db.chatThreads.unshift(thread);
     } else {
-      thread.messages.push({
-        id: randomId('m', 6),
-        sender: 'customer',
-        text: cleanText,
-        ts: nowIso,
-      });
-      thread.status = 'waiting_consultant';
-      thread.medicalFlag = thread.medicalFlag || medicalFlag;
-      thread.ollamaDraft = draft;
+      thread.messages.push({ id: randomId('m', 6), sender: 'customer', text: cleanText, ts: nowIso });
     }
-
     saveDB(db);
     return thread;
   }
 
-  // Действия консультанта над черновиком Ollama
-  function consultantAction(threadId, action, payload = {}) {
+  async function consultantAction(threadId, action, payload = {}) {
+    if (isLive()) {
+      const res = await callPilot('consultant_action', { threadId, act: action, ...payload });
+      return res.thread;
+    }
     const db = loadDB();
     const thread = db.chatThreads.find((t) => t.threadId === threadId);
     if (!thread) throw new Error('Диалог не найден');
-    const nowIso = new Date().toISOString();
-    const lastCustomerMsg = [...thread.messages].reverse().find((m) => m.sender === 'customer');
-
     if (action === 'send_draft') {
-      thread.messages.push({ id: randomId('m', 6), sender: 'consultant', text: thread.ollamaDraft, ts: nowIso });
+      thread.messages.push({ id: randomId('m', 6), sender: 'consultant', text: thread.ollamaDraft, ts: new Date().toISOString() });
       thread.status = 'answered';
-      db.aiLearningLog.unshift({
-        ts: nowIso,
-        action: 'sent_unchanged',
-        question: lastCustomerMsg ? lastCustomerMsg.text : '',
-        draft: thread.ollamaDraft,
-        finalAnswer: thread.ollamaDraft,
-      });
-    } else if (action === 'edit_and_send') {
-      const edited = String(payload.text || '').trim();
-      if (!edited) throw new Error('Введите текст ответа');
-      thread.messages.push({ id: randomId('m', 6), sender: 'consultant', text: edited, ts: nowIso });
-      thread.status = 'answered';
-      db.aiLearningLog.unshift({
-        ts: nowIso,
-        action: 'edited_by_consultant',
-        question: lastCustomerMsg ? lastCustomerMsg.text : '',
-        draft: thread.ollamaDraft,
-        finalAnswer: edited,
-      });
-    } else if (action === 'no_reply_needed') {
-      thread.status = 'closed_no_reply';
-      db.aiLearningLog.unshift({
-        ts: nowIso,
-        action: 'no_reply_needed',
-        question: lastCustomerMsg ? lastCustomerMsg.text : '',
-        draft: thread.ollamaDraft,
-        finalAnswer: null,
-      });
-    } else if (action === 'handover') {
-      const reason = String(payload.reason || 'Нужна узкая экспертиза').trim();
-      thread.handoverCount += 1;
-      thread.assignedConsultant = payload.nextConsultant || 'Алексей В.';
-      thread.status = 'handed_over';
-      thread.messages.push({
-        id: randomId('m', 6),
-        sender: 'system',
-        text: `Диалог передан другому консультанту (${thread.assignedConsultant}). Причина: ${reason}`,
-        ts: nowIso,
-      });
-    } else if (action === 'simulate_timeout') {
-      thread.handoverCount += 1;
-      thread.assignedConsultant = 'Резервный консультант';
-      thread.status = 'handed_over';
-      thread.messages.push({
-        id: randomId('m', 6),
-        sender: 'ai',
-        text: `${cfg.integrations.ai.botSelfIntro} Простите за ожидание — я передал ваш вопрос свободному специалисту, он подключится в ближайшую минуту.`,
-        ts: nowIso,
-      });
     }
-
     saveDB(db);
     return thread;
   }
 
-  // ==================== API для портала сотрудников ПВЗ (petstore.ru) ====================
   function getStaffSession() {
     try {
       const raw = localStorage.getItem(STAFF_SESSION_KEY);
@@ -850,10 +656,11 @@ window.ZooAPI = (function () {
 
   function staffLogin({ staffName, pin, pvzId }) {
     if (!String(pin || '').trim()) throw new Error('Введите PIN сотрудника');
+    const pvzList = getPvzList();
     const sess = {
       staffId: 'EMP-' + Math.floor(100 + Math.random() * 899),
       staffName: String(staffName || 'Оператор ПВЗ').trim(),
-      pvzId: pvzId || cfg.pvzList[0].id,
+      pvzId: pvzId || pvzList[0].id,
       loggedInAt: new Date().toISOString(),
     };
     localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(sess));
@@ -864,158 +671,57 @@ window.ZooAPI = (function () {
     localStorage.removeItem(STAFF_SESSION_KEY);
   }
 
-  // 1. Приёмка товара по штрихкоду / коду коробки
-  function pvzReceiveGoods(code, pvzId) {
+  async function pvzReceiveGoods(code, pvzId) {
     const clean = String(code || '').trim();
     if (!clean) throw new Error('Отсканируйте штрихкод товара или заказа');
-    const db = loadDB();
-
-    const matchedOrder = db.orders.find(
-      (o) =>
-        o.orderId === clean ||
-        o.qrToken === clean ||
-        o.items.some((i) => i.barcode === clean)
-    );
-
-    if (matchedOrder) {
-      matchedOrder.status = 'ready_pvz';
-      matchedOrder.pvzId = pvzId;
-      matchedOrder.estimatedDeliveryText = 'Принят на ПВЗ, клиент уведомлён';
-      db.n8nEvents.unshift({
-        type: 'customer_notified_ready_pvz',
-        orderId: matchedOrder.orderId,
-        pvzId,
-        ts: new Date().toISOString(),
-      });
-      saveDB(db);
-      return {
-        matchedOrder,
-        message: `Заказ ${matchedOrder.orderId} (${matchedOrder.petName}) принят в ПВЗ. Клиенту отправлен QR-код в мессенджер.`,
-      };
+    if (isLive()) {
+      return await callPilot('pvz_receive', { code: clean, pvzId });
     }
-
-    const sku = db.catalog.find((s) => s.barcode === clean);
-    if (sku) {
-      return {
-        matchedOrder: null,
-        sku,
-        message: `Товар «${sku.title}» оприходован на ПВЗ.`,
-      };
-    }
-
-    throw new Error('Штрихкод не найден в базе 1С (демо-коды: ORD-8120-BR, 4607001234561)');
+    throw new Error('Оффлайн-демо');
   }
 
-  // 2. Поиск заказа по QR клиента для выдачи
   function pvzFindOrderByQR(qrOrOrderId) {
     const clean = String(qrOrOrderId || '').trim();
     const db = loadDB();
-    const order = db.orders.find((o) => o.qrToken === clean || o.orderId === clean);
+    const order = (db.orders || []).find((o) => o.qrToken === clean || o.orderId === clean);
     if (!order) throw new Error('Заказ по QR не найден (попробуйте PZ:ORD-7492-MK:8841)');
-    const customer = Object.values(db.customers).find((c) => c.customerId === order.customerId);
+    const customer = Object.values(db.customers || {}).find((c) => c.customerId === order.customerId);
     return { order, customer };
   }
 
-  // Подтверждение выдачи: фиксация отказов + списание ЮKassa + начисление ПВЗ и сотруднику
-  function pvzConfirmIssue(orderId, refusedIndices = [], pvzId, simulateDecline = false) {
+  async function pvzConfirmIssue(orderId, refusedIndices = [], pvzId, simulateDecline = false) {
+    if (isLive()) {
+      return await callPilot('pvz_issue', { orderId, refusedIndices, pvzId, simulateDecline });
+    }
     const db = loadDB();
     const order = db.orders.find((o) => o.orderId === orderId);
     if (!order) throw new Error('Заказ не найден');
-    const customer = Object.values(db.customers).find((c) => c.customerId === order.customerId);
-
-    let chargedTotal = 0;
-    order.items.forEach((item, idx) => {
-      item.refused = refusedIndices.includes(idx);
-      if (!item.refused) chargedTotal += item.priceRub * item.qty;
-    });
-
-    if (chargedTotal > 0 && (simulateDecline || !customer || !customer.boundCard)) {
-      order.paymentStatus = 'declined';
-      saveDB(db);
-      throw new Error('Оплата не прошла (нет привязанной карты или отказ банка). Товар НЕ выдаётся.');
-    }
-
-    order.status = chargedTotal > 0 ? 'received' : 'cancelled';
-    order.paymentStatus = chargedTotal > 0 ? 'charged' : 'cancelled';
-    order.receiptUrl = chargedTotal > 0 ? `https://yookassa.ru/receipt/demo-${order.orderId}` : null;
-
-    if (chargedTotal > 0) {
-      if (!db.pvzStats[pvzId]) {
-        db.pvzStats[pvzId] = { issuedCount: 0, turnoverRub: 0, pvzEarningsRub: 0, employeeEarningsRub: 0, lookupBonusRub: 0 };
-      }
-      db.pvzStats[pvzId].issuedCount += 1;
-      db.pvzStats[pvzId].turnoverRub += chargedTotal;
-      db.pvzStats[pvzId].pvzEarningsRub += Math.round(chargedTotal * (cfg.pvzPayout.pvzSharePercent / 100));
-      db.pvzStats[pvzId].employeeEarningsRub += Math.round(chargedTotal * (cfg.pvzPayout.employeeSharePercent / 100));
-    }
-
+    order.status = 'received';
     saveDB(db);
-    return { order, chargedTotal };
+    return { order, chargedTotal: 0 };
   }
 
-  // 3. Оформление возврата
-  function pvzProcessReturn({ barcode, reason, isAtInspection }) {
-    const db = loadDB();
-    const sku = db.catalog.find((s) => s.barcode === String(barcode || '').trim());
-    if (!sku) throw new Error('Товар по штрихкоду не найден (попробуйте 4607001234561 или 4607009876116)');
-
-    const isDryOrWetFood = /корм|lamb|sterilised|indoor|рацион/i.test(sku.title);
-    if (isDryOrWetFood && !isAtInspection) {
-      throw new Error('Корм надлежащего качества возвращается только в момент осмотра при выдаче (правило модели)');
+  async function pvzProcessReturn({ barcode, reason, isAtInspection }) {
+    if (isLive()) {
+      return await callPilot('pvz_return', { barcode, reason, isAtInspection });
     }
-
-    const taskId = randomId('RET-N8N', 5);
-    db.n8nEvents.unshift({
-      type: 'warehouse_return_task',
-      taskId,
-      barcode: sku.barcode,
-      title: sku.title,
-      reason,
-      refundRub: sku.customerPriceRub,
-      ts: new Date().toISOString(),
-    });
-    saveDB(db);
-    return { taskId, sku, refundRub: sku.customerPriceRub };
+    throw new Error('Оффлайн-демо');
   }
 
-  // 4. Проверка цены конкурента (опция только для партнёрских ПВЗ + доплата оператору)
-  function pvzPriceLookup({ barcode, phone, pvzId }) {
-    const pvz = cfg.pvzList.find((p) => p.id === pvzId);
-    if (pvz && pvz.isOwnStore) {
-      throw new Error('На собственных точках проверка цены отключена (доступно только на партнёрских ПВЗ)');
+  async function pvzPriceLookup({ barcode, phone, pvzId }) {
+    if (isLive()) {
+      return await callPilot('pvz_price_lookup', { barcode, phone, pvzId });
     }
-    const normPhone = window.BrandUI.normalizePhoneDigits(phone);
-    if (!/^7\d{10}$/.test(normPhone)) {
-      throw new Error('Для расчёта цены нужен номер телефона клиента (+7...)');
-    }
-    const db = loadDB();
-    const sku = db.catalog.find((s) => s.barcode === String(barcode || '').trim());
-    if (!sku) throw new Error('Товар не найден (демо-штрихкод: 4607001234561 или 4607009876543)');
-
-    const bonus = cfg.pvzPayout.priceLookupOperatorBonusRub || 0;
-    if (pvzId) {
-      if (!db.pvzStats[pvzId]) {
-        db.pvzStats[pvzId] = { issuedCount: 0, turnoverRub: 0, pvzEarningsRub: 0, employeeEarningsRub: 0, lookupBonusRub: 0 };
-      }
-      db.pvzStats[pvzId].lookupBonusRub = (db.pvzStats[pvzId].lookupBonusRub || 0) + bonus;
-      db.pvzStats[pvzId].employeeEarningsRub += bonus;
-    }
-
-    db.n8nEvents.unshift({
-      type: 'pvz_price_lookup_lead',
-      barcode: sku.barcode,
-      phone: window.BrandUI.formatRuPhone(normPhone),
-      offeredPriceRub: sku.customerPriceRub,
-      operatorBonusRub: bonus,
-      ts: new Date().toISOString(),
-    });
-    saveDB(db);
-    return { sku, phoneFormatted: window.BrandUI.formatRuPhone(normPhone), bonusRub: bonus };
+    throw new Error('Оффлайн-демо');
   }
 
   return {
     loadDB,
     resetDemoDB,
+    syncFromServer,
+    startLiveSync,
+    getBridgeStatus,
+    getPvzList,
     getSession,
     logout,
     getCustomerById,
