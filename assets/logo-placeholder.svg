@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 104" role="img" aria-label="просто ЗООМАГАЗИН •рф">
+  <!--
+    Макет логотипа по загруженному изображению (assets/logo-source.jpg).
+    Для финального продакшена замените этот SVG на точные кривые из исходного PDF.
+  -->
+  <!-- Cat mask & open ears (left mark) -->
+  <g transform="translate(4, 6)">
+    <!-- Left ear -->
+    <path d="M12 48 C9 33 11 18 16 10 C22 12 28 16 33 21" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="20" y1="22" x2="26" y2="33" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="19" cy="21" r="3.4" fill="#F28C1E"/>
+    <!-- Right ear -->
+    <path d="M84 48 C87 33 85 18 80 10 C74 12 68 16 63 21" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="76" y1="22" x2="70" y2="33" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="77" cy="21" r="3.4" fill="#F28C1E"/>
+    <!-- Dark cat mask -->
+    <path d="M14 63 C14 48 25 41 35 45 C42 48 54 48 61 45 C71 41 82 48 82 63 C82 79 67 89 48 89 C29 89 14 79 14 63 Z" fill="#1B1B1B" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+    <!-- Round white eyes -->
+    <circle cx="32" cy="61" r="7.5" fill="#FFFFFF"/>
+    <circle cx="32" cy="61" r="5.6" fill="none" stroke="#1B1B1B" stroke-width="0.9"/>
+    <circle cx="64" cy="61" r="7.5" fill="#FFFFFF"/>
+    <circle cx="64" cy="61" r="5.6" fill="none" stroke="#1B1B1B" stroke-width="0.9"/>
+    <!-- Nose & mouth -->
+    <path d="M43 72 C43 70 53 70 53 72 C53 74.5 49.5 76.5 48 76.5 C46.5 76.5 43 74.5 43 72 Z" fill="#FFFFFF"/>
+    <path d="M39 78 C41 82 46 82 48 78.5 C50 82 55 82 57 78" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Typography lockup matching uploaded image -->
+  <text x="224" y="29" text-anchor="middle" font-family="'Marck Script', cursive" font-size="26" fill="currentColor">просто</text>
+  <text x="224" y="65" text-anchor="middle" font-family="'Oswald', sans-serif" font-weight="700" font-size="36" letter-spacing="0.8" fill="#F28C1E">ЗООМАГАЗИН</text>
+  <circle cx="201" cy="85" r="4.5" fill="#F28C1E"/>
+  <text x="227" y="92" text-anchor="middle" font-family="'Marck Script', cursive" font-size="27" fill="currentColor">рф</text>
+</svg>

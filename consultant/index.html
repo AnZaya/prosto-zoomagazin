@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>n8n + Ollama — Очередь консультантов</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Marck+Script&family=Montserrat:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/tokens.css" />
+  <style>
+    .queue-layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+      padding: 28px 0 64px;
+    }
+    @media (min-width: 920px) {
+      .queue-layout { grid-template-columns: 340px 1fr; align-items: start; }
+    }
+    .thread-btn {
+      width: 100%;
+      text-align: left;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-card);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .thread-btn[aria-selected="true"] {
+      border-color: var(--color-accent);
+      background: var(--color-accent-soft-alpha);
+    }
+    .msg-item {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      font-size: 14px;
+    }
+    .msg-item--customer {
+      border-left: 3px solid var(--color-accent);
+    }
+  </style>
+</head>
+<body>
+  <header style="border-bottom:1px solid var(--border-hairline);background:var(--bg-card);">
+    <div class="container" style="display:flex;align-items:center;justify-content:space-between;min-height:68px;gap:12px;">
+      <div style="font-family:var(--font-heading);font-size:20px;font-weight:700;">
+        n8n · Ollama · Очередь консультантов
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <a href="../customer/index.html" class="btn btn-outline btn-sm">Сайт покупателя</a>
+        <a href="../staff/index.html" class="btn btn-outline btn-sm">Портал ПВЗ</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="c-theme-btn">Тема</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container queue-layout">
+    <aside style="display:flex;flex-direction:column;gap:12px;">
+      <div class="spec-label">Активные диалоги (Telegram / Max / Сайт)</div>
+      <div id="thread-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+      <div class="card" style="padding:18px;margin-top:8px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:8px;">Лог обучения ИИ (последние действия)</div>
+        <div id="learning-log" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--text-secondary);"></div>
+      </div>
+    </aside>
+
+    <section id="thread-stage" class="card" style="padding:26px;"></section>
+  </main>
+
+  <script src="../shared/config.js"></script>
+  <script src="../shared/brand.js"></script>
+  <script src="../shared/api.js"></script>
+  <script>
+    (function () {
+      const UI = window.BrandUI;
+      const API = window.ZooAPI;
+      const cfg = window.APP_CONFIG;
+      let selectedId = null;
+
+      UI.initTheme();
+      document.getElementById('c-theme-btn').addEventListener('click', () => UI.toggleTheme());
+
+      function render() {
+        const db = API.loadDB();
+        const threads = db.chatThreads || [];
+        if (!selectedId || !threads.some((t) => t.threadId === selectedId)) {
+          selectedId = threads[0] ? threads[0].threadId : null;
+        }
+
+        const listEl = document.getElementById('thread-list');
+        listEl.innerHTML = threads.map((t) => `
+          <button type="button" class="thread-btn" data-thr="${t.threadId}" aria-selected="${t.threadId === selectedId}">
+            <div style="display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:14px;">
+              <span>${UI.escapeHtml(t.customerName)}</span>
+              <span class="spec-label">${UI.escapeHtml(t.channel)}</span>
+            </div>
+            <div class="spec-label">Консультант: ${UI.escapeHtml(t.assignedConsultant)} · передач: ${t.handoverCount}</div>
+          </button>
+        `).join('');
+
+        listEl.querySelectorAll('[data-thr]').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedId = b.dataset.thr;
+            render();
+          });
+        });
+
+        const logEl = document.getElementById('learning-log');
+        logEl.innerHTML = db.aiLearningLog.length
+          ? db.aiLearningLog.slice(0, 4).map((l) => `
+              <div style="padding-bottom:8px;border-bottom:1px solid var(--border-hairline);">
+                <div><strong>${UI.escapeHtml(l.action)}</strong></div>
+                <div>Вопрос: ${UI.escapeHtml((l.question || '').slice(0, 60))}…</div>
+              </div>
+            `).join('')
+          : '<div>Пока нет закрытых циклов обучения.</div>';
+
+        const stage = document.getElementById('thread-stage');
+        const active = threads.find((t) => t.threadId === selectedId);
+        if (!active) {
+          stage.innerHTML = '<p class="spec-label">Нет активных диалогов.</p>';
+          return;
+        }
+
+        const custData = active.customerId ? API.getCustomerById(active.customerId) : null;
+        const pet = custData && custData.pets[0];
+
+        stage.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border-hairline);">
+            <div>
+              <div class="spec-label">Диалог ${UI.escapeHtml(active.threadId)} · ${UI.escapeHtml(active.phoneMasked || 'ID ' + active.customerId)}</div>
+              <h1 class="h-display" style="font-size:28px;margin-top:2px;">${UI.escapeHtml(active.customerName)}</h1>
+            </div>
+            <div style="text-align:right;">
+              <div class="spec-label">Статус: ${UI.escapeHtml(active.status)}</div>
+              <div class="spec-label">Ответственный: ${UI.escapeHtml(active.assignedConsultant)} (передач: ${active.handoverCount})</div>
+            </div>
+          </div>
+
+          ${pet ? `
+            <div style="padding:12px 16px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);margin-bottom:16px;font-size:13.5px;">
+              <strong>Контекст питомца:</strong> ${UI.escapeHtml(pet.name)} (${UI.escapeHtml(pet.id)}), ${UI.escapeHtml(pet.breed)}, корм: ${UI.escapeHtml(pet.currentFood)}, осталось на ${pet.daysRemaining} дн.
+            </div>
+          ` : ''}
+
+          ${active.medicalFlag ? `
+            <div style="padding:12px 16px;border-radius:12px;background:var(--color-danger-bg);color:var(--color-danger);margin-bottom:16px;font-size:13.5px;font-weight:600;">
+              ${UI.escapeHtml(cfg.integrations.ai.medicalNotice)}
+            </div>
+          ` : ''}
+
+          <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;max-height:280px;overflow-y:auto;">
+            ${active.messages.map((m) => `
+              <div class="msg-item ${m.sender === 'customer' ? 'msg-item--customer' : ''}">
+                <div class="spec-label">${UI.escapeHtml(m.sender)}</div>
+                <div>${UI.escapeHtml(m.text)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div style="border-top:1px solid var(--border-hairline);padding-top:18px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <label class="field-label" for="ollama-draft-area">Черновик ответа от Ollama (использовано примеров: ${active.approvedExamplesUsed || 0})</label>
+              <button type="button" class="btn btn-ghost btn-sm" id="sim-timeout-btn">Симулировать таймер (${cfg.integrations.ai.escalationTimerMinutes} мин)</button>
+            </div>
+            <textarea id="ollama-draft-area" class="textarea">${UI.escapeHtml(active.ollamaDraft || '')}</textarea>
+
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-send-draft">Отправить</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-edit-send">Изменить и отправить</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-no-reply">Ответ не нужен</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-handover">Передать другому</button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('btn-send-draft').addEventListener('click', () => {
+          API.consultantAction(active.threadId, 'send_draft');
+          UI.toast('Черновик отправлен без изменений и сохранён для обучения ИИ', 'success');
+          render();
+        });
+        document.getElementById('btn-edit-send').addEventListener('click', () => {
+          API.consultantAction(active.threadId, 'edit_and_send', { text: document.getElementById('ollama-draft-area').value });
+          UI.toast('Исправленный ответ отправлен клиенту и записан в базу примеров', 'success');
+          render();
+        });
+        document.getElementById('btn-no-reply').addEventListener('click', () => {
+          API.consultantAction(active.threadId, 'no_reply_needed');
+          UI.toast('Диалог закрыт, таймер остановлен');
+          render();
+        });
+        document.getElementById('btn-handover').addEventListener('click', () => {
+          const reason = prompt('Укажите причину передачи другому консультанту:', 'Требуется уточнение по лечебной линейке');
+          if (!reason) return;
+          API.consultantAction(active.threadId, 'handover', { reason });
+          UI.toast('Диалог передан другому консультанту');
+          render();
+        });
+        document.getElementById('sim-timeout-btn').addEventListener('click', () => {
+          API.consultantAction(active.threadId, 'simulate_timeout');
+          UI.toast('ИИ отправил мягкий ответ и перевёл диалог следующему консультанту');
+          render();
+        });
+      }
+
+      window.addEventListener('storage', render);
+      render();
+    })();
+  </script>
+</body>
+</html>

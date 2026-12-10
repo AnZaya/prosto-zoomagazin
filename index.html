@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>просто зоомагазин.рф & petstore.ru — Прототипы сервисов</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Marck+Script&family=Montserrat:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./shared/tokens.css" />
+</head>
+<body>
+  <main class="container" style="padding:56px 20px;">
+    <div id="hub-logo" style="margin-bottom:24px;"></div>
+    <h1 class="h-display" style="font-size:clamp(30px,4.5vw,46px);max-width:720px;">
+      Три интерфейса новой бизнес-модели
+    </h1>
+    <p style="color:var(--text-secondary);max-width:62ch;margin:12px 0 36px;">
+      Все интерфейсы работают на единой клиентской демо-базе в браузере: изменения в кабинете покупателя (QR-код, заказы, сообщения в чате) сразу видны на портале ПВЗ и в очереди консультантов.
+    </p>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;">
+      <a href="./customer/index.html" class="card" style="padding:28px;display:flex;flex-direction:column;gap:10px;">
+        <span class="spec-label">зоомагазин.рф</span>
+        <h2 class="h-display" style="font-size:26px;">Сайт покупателя и кабинет</h2>
+        <p style="margin:0;font-size:14px;color:var(--text-secondary);">
+          Публичный вход по телефону, паспорт питомца (с фото 256×256), автозаказ с QR-кодом, подборка под питомца, уровни лояльности и чат.
+        </p>
+        <span style="margin-top:auto;padding-top:10px;font-weight:700;color:var(--color-accent);">Открыть →</span>
+      </a>
+
+      <a href="./staff/index.html" class="card" style="padding:28px;display:flex;flex-direction:column;gap:10px;">
+        <span class="spec-label">petstore.ru</span>
+        <h2 class="h-display" style="font-size:26px;">Рабочее место ПВЗ</h2>
+        <p style="margin:0;font-size:14px;color:var(--text-secondary);">
+          Приёмка, выдача по QR с частичным отказом и ЮKassa, возвраты, проверка цены конкурента и расчёт заработка точки и сотрудника.
+        </p>
+        <span style="margin-top:auto;padding-top:10px;font-weight:700;color:var(--color-accent);">Открыть →</span>
+      </a>
+
+      <a href="./consultant/index.html" class="card" style="padding:28px;display:flex;flex-direction:column;gap:10px;">
+        <span class="spec-label">n8n + Ollama</span>
+        <h2 class="h-display" style="font-size:26px;">Очередь консультантов</h2>
+        <p style="margin:0;font-size:14px;color:var(--text-secondary);">
+          Черновики ответов от Ollama по паспорту питомца, 4 действия консультанта, передача диалога, таймер эскалации и лог обучения ИИ.
+        </p>
+        <span style="margin-top:auto;padding-top:10px;font-weight:700;color:var(--color-accent);">Открыть →</span>
+      </a>
+    </div>
+  </main>
+
+  <script src="./shared/config.js"></script>
+  <script src="./shared/brand.js"></script>
+  <script>
+    window.BrandUI.initTheme();
+    document.getElementById('hub-logo').innerHTML = window.BrandUI.renderLogoHTML(false);
+  </script>
+</body>
+</html>

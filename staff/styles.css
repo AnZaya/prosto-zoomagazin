@@ -1,0 +1,172 @@
+/* ==========================================================================
+   petstore.ru — Рабочее место оператора ПВЗ
+   Крупные кнопки, высокий контраст, постоянный фокус на поле сканера
+   ========================================================================== */
+
+.staff-header {
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--bg-card);
+}
+
+.staff-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 70px;
+}
+
+.staff-domain-tag {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.staff-main {
+  padding: 28px 0 64px;
+}
+
+.staff-login-card {
+  max-width: 460px;
+  margin: 48px auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* 5 крупных кнопок навигации ПВЗ */
+.pvz-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+@media (min-width: 900px) {
+  .pvz-nav-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+.pvz-mode-btn {
+  min-height: 78px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.pvz-mode-btn:hover {
+  background-color: var(--bg-subtle);
+}
+
+.pvz-mode-btn[aria-pressed="true"] {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #1B1B1B;
+}
+
+.pvz-mode-btn__sub {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+/* Поле сканера (всегда в фокусе) */
+.scanner-card {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.scanner-input {
+  width: 100%;
+  min-height: 64px;
+  padding: 14px 20px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--color-accent);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+.scanner-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 4px var(--color-accent-soft-alpha);
+}
+
+.big-action-btn {
+  min-height: 60px;
+  padding: 0 28px;
+  font-size: 17px;
+  font-weight: 700;
+  border-radius: var(--radius-md);
+}
+
+.issue-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+}
+
+.issue-item-row--refused {
+  opacity: 0.55;
+  border-color: var(--color-danger);
+  background-color: var(--color-danger-bg);
+}
+
+.earnings-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 720px) {
+  .earnings-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.metric-card {
+  padding: 24px;
+}
+
+.metric-val {
+  font-family: var(--font-heading);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  margin-top: 6px;
+}
+
+.demo-scan-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
