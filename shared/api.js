@@ -31,13 +31,14 @@ window.ZooAPI = (function () {
       customers: {
         '79001112233': {
           customerId: 'cst_9K4M2P7X8Q',
+          clientCode: 'ИРК-ПВЗ1-2233A',
           phone: '+7 (900) 111-22-33',
           name: 'Анна Соколова',
           from1C: true,
           lapsed: false,
           spend12mRub: 34200,
           bonusPoints: 480,
-          preferredMessenger: 'telegram',
+          preferredMessenger: 'site', // 'site' | 'max' | 'telegram'
           preferredContactTime: '18:00–20:00',
           favouritePvzId: 'pvz-irk-piskunova',
           backupPvzId: 'pvz-irk-sergeeva',
@@ -53,6 +54,7 @@ window.ZooAPI = (function () {
         },
         '79005556677': {
           customerId: 'cst_3L8N5R1W9Z',
+          clientCode: 'АНГ-ПВЗ2-6677A',
           phone: '+7 (900) 555-66-77',
           name: 'Дмитрий Волков',
           from1C: true,
@@ -184,7 +186,7 @@ window.ZooAPI = (function () {
           phoneMasked: '+7 (900) •••-22-33',
           customerName: 'Анна Соколова',
           channel: 'telegram',
-          assignedConsultant: 'Мария К.',
+          assignedConsultant: 'Руслина Анисимова',
           status: 'waiting_consultant',
           createdAt: new Date(now - 3 * 60000).toISOString(),
           medicalFlag: false,
@@ -337,6 +339,10 @@ window.ZooAPI = (function () {
     const orders = (db.orders || []).filter((o) => o.customerId === customerId);
     const threads = (db.chatThreads || []).filter((t) => t.customerId === customerId);
     return { customer, pets, orders, threads };
+  }
+
+  function getConsultants() {
+    return cfg.consultants || [{ id: 'ruslina', name: 'Руслина Анисимова', role: 'Консультант' }];
   }
 
   function getPvzList() {
@@ -535,9 +541,9 @@ window.ZooAPI = (function () {
     });
   }
 
-  async function addItemToAutoOrder(customerId, petId, skuId) {
+  async function addItemToAutoOrder(customerId, petId, skuId, sharedPetIds = null) {
     if (isLive()) {
-      const res = await callPilot('add_to_order', { customerId, petId, skuId });
+      const res = await callPilot('add_to_order', { customerId, petId, skuId, sharedPetIds });
       return res.order;
     }
     const db = loadDB();
@@ -654,12 +660,17 @@ window.ZooAPI = (function () {
     }
   }
 
-  function staffLogin({ staffName, pin, pvzId }) {
+  function staffLogin({ staffName, staffPhone, pin, pvzId }) {
+    const cleanPhone = String(staffPhone || '').trim();
+    if (!window.BrandUI.isValidRuPhone(cleanPhone)) {
+      throw new Error('Введите личный рабочий телефон оператора (+7...)');
+    }
     if (!String(pin || '').trim()) throw new Error('Введите PIN сотрудника');
     const pvzList = getPvzList();
     const sess = {
       staffId: 'EMP-' + Math.floor(100 + Math.random() * 899),
       staffName: String(staffName || 'Оператор ПВЗ').trim(),
+      staffPhone: window.BrandUI.formatRuPhone(cleanPhone),
       pvzId: pvzId || pvzList[0].id,
       loggedInAt: new Date().toISOString(),
     };
@@ -671,27 +682,45 @@ window.ZooAPI = (function () {
     localStorage.removeItem(STAFF_SESSION_KEY);
   }
 
-  async function pvzReceiveGoods(code, pvzId) {
+  async function pvzReceiveGoods(code, pvzId, hasDiscrepancy = false, discrepancyNote = '') {
     const clean = String(code || '').trim();
-    if (!clean) throw new Error('Отсканируйте штрихкод товара или заказа');
+    if (!clean) throw new Error('Отсканируйте штрихкод товара, заказа или места');
     if (isLive()) {
-      return await callPilot('pvz_receive', { code: clean, pvzId });
+      return await callPilot('pvz_receive', { code: clean, pvzId, hasDiscrepancy, discrepancyNote });
     }
     throw new Error('Оффлайн-демо');
   }
 
-  function pvzFindOrderByQR(qrOrOrderId) {
-    const clean = String(qrOrOrderId || '').trim();
+  function pvzFindOrderByQR(qrOrOrderIdOrDigits) {
+    const clean = String(qrOrOrderIdOrDigits || '').trim();
     const db = loadDB();
-    const order = (db.orders || []).find((o) => o.qrToken === clean || o.orderId === clean);
-    if (!order) throw new Error('Заказ по QR не найден (попробуйте PZ:ORD-7492-MK:8841)');
-    const customer = Object.values(db.customers || {}).find((c) => c.customerId === order.customerId);
+    const orders = db.orders || [];
+    const customers = Object.values(db.customers || {});
+
+    // Поиск по точному QR / ID заказа, либо по коду клиента, либо по последним 4 цифрам телефона
+    let order = orders.find((o) => o.qrToken === clean || o.orderId === clean);
+    if (!order && /^\d{4}$/.test(clean)) {
+      const matchedCustomer = customers.find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(clean));
+      if (matchedCustomer) {
+        order = orders.find((o) => o.customerId === matchedCustomer.customerId && o.status === 'ready_pvz')
+          || orders.find((o) => o.customerId === matchedCustomer.customerId);
+      }
+    }
+    if (!order) {
+      const matchedByCode = customers.find((c) => c.clientCode && c.clientCode.toUpperCase() === clean.toUpperCase());
+      if (matchedByCode) {
+        order = orders.find((o) => o.customerId === matchedByCode.customerId && o.status === 'ready_pvz')
+          || orders.find((o) => o.customerId === matchedByCode.customerId);
+      }
+    }
+    if (!order) throw new Error('Заказ не найден (попробуйте QR PZ:ORD-7492-MK:8841 или 4 цифры 2233)');
+    const customer = customers.find((c) => c.customerId === order.customerId);
     return { order, customer };
   }
 
-  async function pvzConfirmIssue(orderId, refusedIndices = [], pvzId, simulateDecline = false) {
+  async function pvzConfirmIssue(orderId, refusedIndices = [], pvzId, simulateDecline = false, idempotencyKey = '') {
     if (isLive()) {
-      return await callPilot('pvz_issue', { orderId, refusedIndices, pvzId, simulateDecline });
+      return await callPilot('pvz_issue', { orderId, refusedIndices, pvzId, simulateDecline, idempotencyKey });
     }
     const db = loadDB();
     const order = db.orders.find((o) => o.orderId === orderId);
@@ -722,6 +751,7 @@ window.ZooAPI = (function () {
     startLiveSync,
     getBridgeStatus,
     getPvzList,
+    getConsultants,
     getSession,
     logout,
     getCustomerById,

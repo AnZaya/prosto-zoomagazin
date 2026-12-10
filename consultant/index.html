@@ -131,16 +131,19 @@
 
         const custData = active.customerId ? API.getCustomerById(active.customerId) : null;
         const pet = custData && custData.pets[0];
+        const custObj = custData && custData.customer;
+        const prefLabel = { site: 'Веб-приложение (сайт)', max: 'Мессенджер MAX', telegram: 'Telegram' }[(custObj && custObj.preferredMessenger) || active.channel] || active.channel;
+        const consultants = API.getConsultants();
 
         stage.innerHTML = `
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border-hairline);">
             <div>
-              <div class="spec-label">Диалог ${UI.escapeHtml(active.threadId)} · ${UI.escapeHtml(active.phoneMasked || 'ID ' + active.customerId)}</div>
+              <div class="spec-label">Диалог ${UI.escapeHtml(active.threadId)} · канал: <strong>${UI.escapeHtml(prefLabel)}</strong>${custObj && custObj.clientCode ? ' · ' + UI.escapeHtml(custObj.clientCode) : ''}</div>
               <h1 class="h-display" style="font-size:28px;margin-top:2px;">${UI.escapeHtml(active.customerName)}</h1>
             </div>
             <div style="text-align:right;">
               <div class="spec-label">Статус: ${UI.escapeHtml(active.status)}</div>
-              <div class="spec-label">Ответственный: ${UI.escapeHtml(active.assignedConsultant)} (передач: ${active.handoverCount})</div>
+              <div class="spec-label">Ответственный: <strong>${UI.escapeHtml(active.assignedConsultant)}</strong> (передач: ${active.handoverCount})</div>
             </div>
           </div>
 
@@ -172,11 +175,19 @@
             </div>
             <textarea id="ollama-draft-area" class="textarea">${UI.escapeHtml(active.ollamaDraft || '')}</textarea>
 
-            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
               <button type="button" class="btn btn-primary btn-sm" id="btn-send-draft">Отправить</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-edit-send">Изменить и отправить</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-no-reply">Ответ не нужен</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btn-handover">Передать другому</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-handover">Передать другому</button>
+            </div>
+
+            <div id="handover-box" hidden style="padding:14px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+              <select id="handover-target" class="select" style="flex:1;min-width:190px;min-height:40px;">
+                ${consultants.map((c) => `<option value="${UI.escapeHtml(c.name)}" ${c.name === active.assignedConsultant ? 'disabled' : ''}>${UI.escapeHtml(c.name)} — ${UI.escapeHtml(c.role)}</option>`).join('')}
+              </select>
+              <input id="handover-reason" class="input" type="text" placeholder="Причина передачи..." value="Смена или профильное уточнение" style="flex:1;min-width:190px;min-height:40px;" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-handover">Подтвердить передачу</button>
             </div>
           </div>
         `;
@@ -196,11 +207,15 @@
           UI.toast('Диалог закрыт, таймер остановлен');
           render();
         });
-        document.getElementById('btn-handover').addEventListener('click', async () => {
-          const reason = prompt('Укажите причину передачи другому консультанту:', 'Требуется уточнение по лечебной линейке');
-          if (!reason) return;
-          await API.consultantAction(active.threadId, 'handover', { reason });
-          UI.toast('Диалог передан другому консультанту');
+        document.getElementById('btn-toggle-handover').addEventListener('click', () => {
+          const box = document.getElementById('handover-box');
+          box.hidden = !box.hidden;
+        });
+        document.getElementById('btn-confirm-handover').addEventListener('click', async () => {
+          const nextConsultant = document.getElementById('handover-target').value;
+          const reason = document.getElementById('handover-reason').value;
+          await API.consultantAction(active.threadId, 'handover', { nextConsultant, reason });
+          UI.toast(`Диалог передан: ${nextConsultant}`);
           render();
         });
         document.getElementById('sim-timeout-btn').addEventListener('click', async () => {

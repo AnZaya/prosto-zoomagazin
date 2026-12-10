@@ -369,7 +369,7 @@
           <input type="file" id="pet-photo-file" accept="image/*" hidden />
 
           <div style="flex:1;min-width:180px;">
-            <div class="pet-id-tag">ID ${UI.escapeHtml(selectedPet.id)}</div>
+            <div class="pet-id-tag">ID ${UI.escapeHtml(selectedPet.id)}${customer.clientCode ? ' · код ' + UI.escapeHtml(customer.clientCode) : ''}</div>
             <h2 class="pet-name">${UI.escapeHtml(selectedPet.name)}</h2>
             <div class="pet-subtitle">
               ${UI.escapeHtml(selectedPet.breed)} · ${UI.escapeHtml(selectedPet.age)}${selectedPet.weightKg ? ' · ' + selectedPet.weightKg + ' кг' : ''}
@@ -415,6 +415,7 @@
             <div class="bowl-bar-track">
               <div class="bowl-bar-fill" style="width:${Math.min(100, Math.max(8, Math.round((selectedPet.daysRemaining / 30) * 100)))}%;"></div>
             </div>
+            <div class="spec-label" style="margin-top:6px;">Запас в миске увеличивается после фактического выкупа и выдачи в ПВЗ</div>
           </div>
         </div>
 
@@ -593,6 +594,7 @@
                   <div>
                     <div style="font-weight:700;font-size:15px;">Покажите QR оператору ПВЗ</div>
                     <div class="spec-label">Код: <strong>${UI.escapeHtml(ord.qrToken)}</strong> · ${UI.escapeHtml(pvz.title)}</div>
+                    <div class="spec-label" style="margin-top:2px;">Срок хранения: ${cfg.autoOrder.pvzStorageDays || 14} дней · частичный выкуп разрешён (пропуском не считается)</div>
                   </div>
                   <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
                     <button type="button" class="btn btn-primary btn-sm" data-open-qr="${ord.orderId}">Открыть крупный QR</button>
@@ -739,13 +741,22 @@
       return;
     }
     const items = API.getRecommendationsForPet(customer.customerId, selectedPet.id);
+    const hasMultiplePets = pets.length > 1;
 
     panel.innerHTML = `
       <div style="margin-bottom:20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
         <div>
           <h2 class="h-display" style="font-size:28px;">Подборка для: ${UI.escapeHtml(selectedPet.name)}</h2>
-          <p class="spec-label" style="margin-top:4px;">Показаны только позиции, подходящие по виду, возрасту и ограничениям питомца</p>
+          <p class="spec-label" style="margin-top:4px;">Сухие корма и подходящие позиции из 1С. Полный доступ к истории и автозаказу сохраняется всегда.</p>
         </div>
+        ${
+          hasMultiplePets
+            ? `<label class="checkbox-row" style="font-size:13px;">
+                 <input type="checkbox" id="shared-pet-toggle" />
+                 <span>Общий корм для нескольких питомцев (${pets.map((p) => UI.escapeHtml(p.name)).join(' + ')})</span>
+               </label>`
+            : ''
+        }
       </div>
 
       <div class="recs-grid">
@@ -773,8 +784,13 @@
     panel.querySelectorAll('[data-add-sku]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         try {
-          await API.addItemToAutoOrder(customer.customerId, selectedPet.id, btn.dataset.addSku);
-          UI.toast(`Добавлено в автозаказ для ${selectedPet.name}`, 'success');
+          const shareToggle = document.getElementById('shared-pet-toggle');
+          const sharedPetIds = shareToggle && shareToggle.checked ? pets.map((p) => p.id) : null;
+          await API.addItemToAutoOrder(customer.customerId, selectedPet.id, btn.dataset.addSku, sharedPetIds);
+          UI.toast(
+            sharedPetIds ? `Добавлено в общий автозаказ (${pets.length} пит.)` : `Добавлено в автозаказ для ${selectedPet.name}`,
+            'success'
+          );
           renderCabinet(API.getSession());
         } catch (err) {
           UI.toast(err.message, 'danger');
@@ -947,10 +963,11 @@
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div class="field">
-            <label class="field-label">Мессенджер</label>
+            <label class="field-label">Где удобнее общаться и получать уведомления</label>
             <select class="select" name="preferredMessenger">
+              <option value="site" ${customer.preferredMessenger === 'site' ? 'selected' : ''}>На сайте / веб-приложении на телефоне</option>
+              <option value="max" ${customer.preferredMessenger === 'max' ? 'selected' : ''}>Мессенджер MAX</option>
               <option value="telegram" ${customer.preferredMessenger === 'telegram' ? 'selected' : ''}>Telegram</option>
-              <option value="max" ${customer.preferredMessenger === 'max' ? 'selected' : ''}>Max</option>
             </select>
           </div>
           <div class="field">
@@ -1008,18 +1025,31 @@
   }
 
   function openConsultantModal() {
+    const sess = API.getSession();
+    const data = sess && API.getCustomerById(sess.customerId);
+    const pref = (data && data.customer && data.customer.preferredMessenger) || 'site';
+
     openModal(`
       <div class="modal-header">
         <div>
-          <h2 id="modal-title" class="h-display" style="font-size:26px;">Ваш консультант на связи</h2>
-          <p class="spec-label">Выберите удобный канал общения</p>
+          <h2 id="modal-title" class="h-display" style="font-size:26px;">Общайтесь там, где удобно</h2>
+          <p class="spec-label">Единая история диалога в веб-приложении, MAX и Telegram (08:00–22:00)</p>
         </div>
         <button type="button" class="modal-close" data-close-modal aria-label="Закрыть">✕</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:12px;">
-        <button type="button" class="btn btn-primary btn-lg" id="open-site-chat-now">Открыть чат прямо здесь</button>
-        <a href="${cfg.brand.supportTelegramUrl}" target="_blank" rel="noopener" class="btn btn-outline btn-lg">Перейти в Telegram-бота</a>
-        <a href="${cfg.brand.supportMaxUrl}" target="_blank" rel="noopener" class="btn btn-outline btn-lg">Перейти в мессенджер Max</a>
+        <button type="button" class="btn ${pref === 'site' ? 'btn-primary' : 'btn-outline'} btn-lg" id="open-site-chat-now">
+          Чат прямо здесь (веб-приложение)
+        </button>
+        <a href="${cfg.brand.supportMaxUrl}" target="_blank" rel="noopener" class="btn ${pref === 'max' ? 'btn-primary' : 'btn-outline'} btn-lg">
+          Перейти в MAX
+        </a>
+        <a href="${cfg.brand.supportTelegramUrl}" target="_blank" rel="noopener" class="btn ${pref === 'telegram' ? 'btn-primary' : 'btn-outline'} btn-lg">
+          Перейти в Telegram
+        </a>
+        <p class="spec-label" style="margin:4px 0 0;line-height:1.45;">
+          Совет: на телефоне можно добавить сайт «просто зоомагазин.рф» иконкой на главный экран — он работает как лёгкое приложение без установки.
+        </p>
       </div>
     `);
     document.getElementById('open-site-chat-now').addEventListener('click', () => {

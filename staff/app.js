@@ -26,7 +26,7 @@
       <button type="button" class="btn btn-outline btn-sm" id="staff-theme-btn">${themeLabel}</button>
       ${
         staffSess
-          ? `<span class="spec-label" style="font-weight:600;">${UI.escapeHtml(staffSess.staffName)} · ${pvz ? UI.escapeHtml(pvz.city) : ''}</span>
+          ? `<span class="spec-label" style="font-weight:600;">${UI.escapeHtml(staffSess.staffName)} (${UI.escapeHtml(staffSess.staffPhone || '')}) · ${pvz ? UI.escapeHtml(pvz.title) : ''}</span>
              <button type="button" class="btn btn-ghost btn-sm" id="staff-logout-btn">Выйти</button>`
           : ''
       }
@@ -52,14 +52,18 @@
     loginView.innerHTML = `
       <form class="card staff-login-card" id="staff-login-form">
         <div>
-          <h1 class="h-display" style="font-size:32px;">Вход для сотрудника ПВЗ</h1>
-          <p class="spec-label" style="margin-top:4px;">Выберите точку выдачи и введите рабочий PIN</p>
+          <h1 class="h-display" style="font-size:32px;">Именной вход оператора ПВЗ</h1>
+          <p class="spec-label" style="margin-top:4px;">Оператор видит только свой ПВЗ и свои начисления</p>
         </div>
         <div class="field">
-          <label class="field-label" for="staff-pvz">Пункт выдачи</label>
+          <label class="field-label" for="staff-pvz">Ваш пункт выдачи</label>
           <select id="staff-pvz" class="select">
             ${API.getPvzList().map((p) => `<option value="${p.id}">${UI.escapeHtml(p.title)}</option>`).join('')}
           </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="staff-phone">Личный рабочий телефон (+7)</label>
+          <input id="staff-phone" class="input" type="tel" value="+7 (900) 222-33-44" required />
         </div>
         <div class="field">
           <label class="field-label" for="staff-name">Имя оператора</label>
@@ -73,11 +77,13 @@
       </form>
     `;
 
+    UI.bindPhoneInput(document.getElementById('staff-phone'));
     document.getElementById('staff-login-form').addEventListener('submit', (e) => {
       e.preventDefault();
       try {
         API.staffLogin({
           pvzId: document.getElementById('staff-pvz').value,
+          staffPhone: document.getElementById('staff-phone').value,
           staffName: document.getElementById('staff-name').value,
           pin: document.getElementById('staff-pin').value,
         });
@@ -141,27 +147,40 @@
     if (activeMode === 'receive') {
       stage.innerHTML = `
         <div class="card scanner-card">
-          <h2 class="h-display" style="font-size:30px;">Приёмка товара на ПВЗ</h2>
-          <p class="spec-label" style="margin:0;">Отсканируйте штрихкод заказа или товара — покупатель сразу получит уведомление.</p>
+          <h2 class="h-display" style="font-size:30px;">Именная приёмка мест на ПВЗ</h2>
+          <p class="spec-label" style="margin:0;">Отсканируйте этикетку места, код заказа или штрихкод — клиенту уйдёт уведомление только после подтверждения.</p>
           <form id="receive-form" style="display:flex;flex-direction:column;gap:14px;">
-            <input id="receive-scan-input" class="scanner-input" data-always-focus="true" type="text" placeholder="Ожидание сканера (код заказа или штрихкод)..." autocomplete="off" />
+            <input id="receive-scan-input" class="scanner-input" data-always-focus="true" type="text" placeholder="Ожидание сканера (код заказа, места или штрихкод)..." autocomplete="off" />
             <div class="demo-scan-strip">
               <span class="spec-label">Демо-скан:</span>
               <button type="button" class="btn btn-outline btn-sm" data-quick-fill="ORD-8120-BR">Заказ ORD-8120-BR</button>
               <button type="button" class="btn btn-outline btn-sm" data-quick-fill="4607001234561">Штрихкод 4607001234561</button>
             </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="receive-discrepancy-check" />
+              <span>Зафиксировать расхождение при приёмке (недостача мест или повреждение)</span>
+            </label>
+            <input id="receive-discrepancy-note" class="input" type="text" placeholder="Комментарий расхождения (необязательно)" hidden />
             <button type="submit" class="btn btn-primary big-action-btn">Подтвердить приёмку</button>
           </form>
           ${lastResultMessage ? `<div style="padding:16px;border-radius:12px;background:var(--color-success-bg);color:var(--color-success);font-weight:600;">${UI.escapeHtml(lastResultMessage)}</div>` : ''}
         </div>
       `;
       bindQuickFill('receive-scan-input');
+      const discCheck = document.getElementById('receive-discrepancy-check');
+      const discNote = document.getElementById('receive-discrepancy-note');
+      discCheck.addEventListener('change', () => { discNote.hidden = !discCheck.checked; });
       document.getElementById('receive-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          const res = await API.pvzReceiveGoods(document.getElementById('receive-scan-input').value, staffSess.pvzId);
+          const res = await API.pvzReceiveGoods(
+            document.getElementById('receive-scan-input').value,
+            staffSess.pvzId,
+            discCheck.checked,
+            discNote.value
+          );
           lastResultMessage = res.message;
-          UI.toast('Принято на ПВЗ', 'success');
+          UI.toast(discCheck.checked ? 'Принято с пометкой расхождения' : 'Принято на ПВЗ', 'success');
           renderModeStage(staffSess);
         } catch (err) {
           UI.toast(err.message, 'danger');
@@ -174,12 +193,15 @@
 
       stage.innerHTML = `
         <div class="card scanner-card">
-          <h2 class="h-display" style="font-size:30px;">Выдача заказа по QR</h2>
+          <h2 class="h-display" style="font-size:30px;">Выдача заказа по QR или коду</h2>
+          <p class="spec-label" style="margin:0;">QR не заменяет оплату: выдача разрешена только после подтверждения списания от ЮKassa.</p>
           <form id="issue-scan-form" style="display:flex;flex-direction:column;gap:12px;">
-            <input id="issue-scan-input" class="scanner-input" data-always-focus="true" type="text" placeholder="Отсканируйте QR-код покупателя..." autocomplete="off" />
+            <input id="issue-scan-input" class="scanner-input" data-always-focus="true" type="text" placeholder="QR, код клиента (ИРК-ПВЗ1-2233A) или 4 цифры телефона..." autocomplete="off" />
             <div class="demo-scan-strip">
-              <span class="spec-label">Демо-QR:</span>
-              <button type="button" class="btn btn-outline btn-sm" data-quick-fill="PZ:ORD-7492-MK:8841">QR Марсель (PZ:ORD-7492-MK:8841)</button>
+              <span class="spec-label">Демо-поиск:</span>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-fill="PZ:ORD-7492-MK:8841">QR Марсель</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-fill="2233">4 цифры: 2233</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-fill="ИРК-ПВЗ1-2233A">Код ИРК-ПВЗ1-2233A</button>
             </div>
             <button type="submit" class="btn btn-outline big-action-btn">Найти заказ</button>
           </form>
@@ -190,7 +212,7 @@
             <div style="border-top:1px solid var(--border-hairline);padding-top:20px;display:flex;flex-direction:column;gap:14px;">
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;">
                 <div>
-                  <div class="spec-label">Заказ ${UI.escapeHtml(loadedIssueOrder.order.orderId)} · питомец ${UI.escapeHtml(loadedIssueOrder.order.petName)}</div>
+                  <div class="spec-label">Заказ ${UI.escapeHtml(loadedIssueOrder.order.orderId)} · питомец ${UI.escapeHtml(loadedIssueOrder.order.petName)}${loadedIssueOrder.customer && loadedIssueOrder.customer.clientCode ? ' · ' + UI.escapeHtml(loadedIssueOrder.customer.clientCode) : ''}</div>
                   <h3 class="h-display" style="font-size:26px;margin-top:2px;">${UI.escapeHtml(loadedIssueOrder.customer ? loadedIssueOrder.customer.name : 'Покупатель')}</h3>
                 </div>
                 <div style="text-align:right;">
@@ -263,18 +285,24 @@
       const confirmBtn = document.getElementById('confirm-issue-btn');
       if (confirmBtn) {
         confirmBtn.addEventListener('click', async () => {
+          if (confirmBtn.disabled) return;
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = 'Проверка оплаты ЮKassa...';
           try {
-            const res = await API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, false);
+            const idempKey = `${loadedIssueOrder.order.orderId}-${Date.now()}`;
+            const res = await API.pvzConfirmIssue(loadedIssueOrder.order.orderId, refusedIndices, staffSess.pvzId, false, idempKey);
             lastResultMessage =
               res.chargedTotal > 0
-                ? `Выдача подтверждена. ЮKassa списала ${UI.formatRub(res.chargedTotal)}, чек отправлен покупателю.`
-                : 'Заказ полностью отменён при получении, списания нет.';
+                ? `Выдача подтверждена. ЮKassa списала ${UI.formatRub(res.chargedTotal)}, чек отправлен, запас питомца обновлён.${refusedIndices.length ? ' Отказанные позиции переданы на забор водителю.' : ''}`
+                : 'Заказ полностью отменён при получении, списания нет, позиции возвращаются водителю.';
             loadedIssueOrder = null;
             refusedIndices = [];
             UI.toast('Выдача оформлена', 'success');
             renderModeStage(staffSess);
           } catch (err) {
+            confirmBtn.disabled = false;
             UI.toast(err.message, 'danger');
+            renderModeStage(staffSess);
           }
         });
       }

@@ -31,9 +31,17 @@ window.APP_CONFIG = {
     happyCorgi: '../assets/photos/dog-studio.jpg', // TBD: замените на фото корги
   },
 
+  // Пул онлайн-консультантов (08:00–22:00 по Иркутску, без привязки к одному каналу)
+  consultants: [
+    { id: 'ruslina', name: 'Руслина Анисимова', role: 'Первый контакт и консультации ПВЗ' },
+    { id: 'olga_k', name: 'Оля Качкова', role: 'Онлайн-консультант (сменщик)' },
+    { id: 'darya_ch', name: 'Дарья (Чита)', role: 'Онлайн-консультант (Чита)' },
+    { id: 'alina_k', name: 'Алина Кирова', role: 'Продажи и консультации' },
+  ],
+
   // Настройки n8n / Ollama / 1С / ЮKassa
   integrations: {
-    // false = сквозной режим через Beget n8n + Mac mini (Ollama + 1С + Telegram)
+    // false = сквозной режим через Beget n8n + Mac mini (Ollama + 1С + Telegram/MAX)
     demoMode: false,
     livePilotUrl: 'https://jocisosepa.beget.app/webhook/zoo-pilot',
     syncIntervalMs: 3500,
@@ -72,11 +80,15 @@ window.APP_CONFIG = {
     storageNote: 'Персональные данные хранятся и обрабатываются на серверах на территории Российской Федерации (152-ФЗ).',
   },
 
-  // Настройки автозаказа и доставки
+  // Реальные параметры сервиса и автозаказа (из регламентов 07, 10, Проект: ПВЗ)
   autoOrder: {
     cancelOrRescheduleWindowHours: 24,
     defaultDeliveryDaysMin: 3,
     defaultDeliveryDaysMax: 5,
+    pvzStorageDays: 14, // срок хранения в ПВЗ после приёмки и готовности
+    maxConsecutiveMisses: 2, // 2 полных невыкупа подряд отключают только конкретную потребность
+    catalogFirstOrderWindowDays: 5, // + 2 дня до закрытия подборки без первого заказа
+    catalogAccessMonthsAfterNextExpected: 1,
     cardVerificationAmountRub: 1, // списывается и сразу возвращается при привязке
   },
 
@@ -175,6 +187,14 @@ window.APP_CONFIG = {
       title: 'АН_7_Ленина_45 (ЗОО)',
       address: 'г. Ангарск, ул. Ленина, 45',
       hours: '10:00–20:00 ежедневно',
+      isOwnStore: true,
+    },
+    {
+      id: 'pvz-chita-chkalova',
+      city: 'Чита',
+      title: 'ЧИТ_1_Чкалова_135 (Зоо)',
+      address: 'г. Чита, ул. Чкалова, 135',
+      hours: '09:00–20:00 ежедневно',
       isOwnStore: true,
     },
     {
