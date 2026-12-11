@@ -44,7 +44,7 @@ window.APP_CONFIG = {
     // false = сквозной режим через Beget n8n + Mac mini (Ollama + 1С + Telegram/MAX)
     demoMode: false,
     livePilotUrl: 'https://jocisosepa.beget.app/webhook/zoo-pilot',
-    syncIntervalMs: 3500,
+    syncIntervalMs: 15000,
     n8nBaseUrl: 'https://jocisosepa.beget.app/webhook',
     endpoints: {
       sendCode: '/auth/send-code',

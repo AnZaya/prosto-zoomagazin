@@ -280,10 +280,19 @@ window.ZooAPI = (function () {
     syncFromServer().then((r) => {
       if (r && r.changed && typeof onChange === 'function') onChange(r);
     });
-    syncTimer = setInterval(async () => {
+    // Опрашиваем сервер только пока вкладка видима (экономим запуски n8n на Beget)
+    const tick = async () => {
+      if (document.visibilityState !== 'visible') return;
       const r = await syncFromServer();
       if (r && r.changed && typeof onChange === 'function') onChange(r);
-    }, cfg.integrations.syncIntervalMs || 3500);
+    };
+    syncTimer = setInterval(tick, cfg.integrations.syncIntervalMs || 15000);
+    if (!startLiveSync._visBound) {
+      startLiveSync._visBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') tick();
+      });
+    }
   }
 
   function getBridgeStatus() {
